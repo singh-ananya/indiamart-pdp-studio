@@ -44,6 +44,7 @@ export interface ResearchInput {
 export type ResearchProgress =
   | { stage: "searching"; done: number; total: number }
   | { stage: "reading"; done: number; total: number }
+  | { stage: "capturing"; done: number; total: number }
   | { stage: "finished" };
 
 export interface ResearchResult {
@@ -55,7 +56,7 @@ export interface ResearchResult {
   droppedObservations: number;
 }
 
-interface ChatResponse {
+export interface ChatResponse {
   choices?: {
     message?: {
       content?: unknown;
@@ -70,7 +71,7 @@ interface ChatResponse {
 
 const endpoint = (baseUrl: string) => `${baseUrl.trim().replace(/\/+$/, "")}/chat/completions`;
 
-async function chat(
+export async function chat(
   settings: ProviderSettings,
   body: Record<string, unknown>,
   fetchImpl: typeof fetch,
@@ -98,7 +99,7 @@ async function chat(
     let detail = "";
     try {
       const err = (await response.json()) as { error?: { message?: unknown } };
-      detail = typeof err.error?.message === "string" ? ` â€” ${err.error.message}` : "";
+      detail = typeof err.error?.message === "string" ? ` — ${err.error.message}` : "";
     } catch {
       /* not JSON */
     }
@@ -107,7 +108,7 @@ async function chat(
   return (await response.json()) as ChatResponse;
 }
 
-const costOf = (r: ChatResponse) =>
+export const costOf = (r: ChatResponse) =>
   typeof r.usage?.cost === "number" && Number.isFinite(r.usage.cost) ? r.usage.cost : null;
 
 /** Search queries built from the user's inputs only. */
@@ -155,12 +156,7 @@ export function siteName(url: string): string {
 }
 
 const normalize = (text: string) =>
-  text
-    .toLowerCase()
-    .replace(/[â€˜â€™]/g, "'")
-    .replace(/[â€œâ€]/g, '"')
-    .replace(/\s+/g, " ")
-    .trim();
+  text.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim();
 
 /** True when the quote appears in the page text (case and whitespace insensitive). */
 export function quoteIsOnPage(quote: string, pageText: string): boolean {
@@ -168,7 +164,7 @@ export function quoteIsOnPage(quote: string, pageText: string): boolean {
   return q.length >= 6 && normalize(pageText).includes(q);
 }
 
-function parseJsonObject(text: string): Record<string, unknown> | null {
+export function parseJsonObject(text: string): Record<string, unknown> | null {
   const trimmed = text
     .trim()
     .replace(/^```(?:json)?\s*/i, "")
@@ -189,7 +185,7 @@ function parseJsonObject(text: string): Record<string, unknown> | null {
 export type PageVerdict =
   { kind: "not-product" } | { kind: "entry"; entry: Record<string, unknown>; dropped: number };
 
-const today = () => new Date().toISOString().slice(0, 10);
+export const today = () => new Date().toISOString().slice(0, 10);
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
 /**

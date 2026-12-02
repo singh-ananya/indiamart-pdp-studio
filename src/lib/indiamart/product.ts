@@ -1,4 +1,5 @@
 import type { Product } from "@/lib/pdp/types";
+import type { SearchFilters } from "./search-filters";
 
 /**
  * Real product data from IndiaMART's own PDP data endpoint (the one im-lite uses:
@@ -22,9 +23,79 @@ export interface SearchMatch {
   mcatIds: string[];
   /** Small https thumbnail, when the result has one. */
   thumbnail: string;
+  /** Supplier rating (0–5) and number of ratings, when the listing has them. */
+  rating?: number | undefined;
+  ratingCount?: number | undefined;
+  gstVerified?: boolean | undefined;
+  /**
+   * Fields IndiaMART's search listing card shows (im-lite searchAdapter.js), read the same
+   * way. Optional so older callers and test fakes keep working.
+   */
+  card?: ListingCardData | undefined;
 }
 
-export type SearchResult = { ok: true; matches: SearchMatch[] } | { ok: false; error: string };
+/** What one IndiaMART search listing card shows; empty or false when not in the result. */
+export interface ListingCardData {
+  /** Large image for the 150px card (zoomed → large → small). */
+  image: string;
+  /** "₹ 450" and "/Sq ft", split from indiaPriceFormat like im-lite. */
+  priceValue: string;
+  priceUnit: string;
+  /** Bracketed standard-unit price, e.g. "(₹ 450/sq ft)". */
+  standardPrice: string;
+  /** ISQ rows "Name==Value", in listing order. */
+  isqs: { name: string; value: string }[];
+  /** "13 yrs". */
+  years: string;
+  /** Response rate in %, only when at least 60 (as im-lite). */
+  responseRate?: number | undefined;
+  trustSeal: boolean;
+  /** WhatsApp button shows unless IndiaMART marks the listing MiniPDP-only. */
+  whatsApp: boolean;
+  /** Call Now shows when the listing has a phone route. */
+  callable: boolean;
+}
+
+export type SearchResult =
+  { ok: true; matches: SearchMatch[]; filters?: SearchFilters } | { ok: false; error: string };
+
+function cardData(r: Record<string, unknown>): ListingCardData {
+  const priceText = toPlainText(str(r["indiaPriceFormat"]) || str(r["price_f"]));
+  const slash = priceText.indexOf("/");
+  const std = /([\d,]+(\.\d+)?)\s*\/\s*(.+)$/.exec(toPlainText(str(r["standardPriceUnit"])));
+  const stdValue = std ? Number(std[1]!.replace(/,/g, "")) : NaN;
+  const isqs = (Array.isArray(r["isq"]) ? r["isq"] : [])
+    .map((row) => toPlainText(str(row)).split("=="))
+    .filter((parts) => parts.length === 2 && parts[0]!.trim() && parts[1]!.trim())
+    .map(([name, value]) => ({ name: name!.trim(), value: value!.trim() }));
+  const response = Number(str(r["pns_success_ratio"]));
+  const display = str(r["iildisplayflag"]).toLowerCase();
+  return {
+    image: httpsUrl(r["zoomed_image"]) || httpsUrl(r["large_image"]) || httpsUrl(r["image"]),
+    priceValue: priceText ? (slash === -1 ? priceText : priceText.slice(0, slash).trim()) : "",
+    priceUnit: priceText && slash !== -1 ? `/${priceText.slice(slash + 1).trim()}` : "",
+    standardPrice:
+      priceText && Number.isFinite(stdValue) && std
+        ? `(₹ ${
+            Number.isInteger(stdValue)
+              ? stdValue.toLocaleString("en-IN")
+              : stdValue.toLocaleString("en-IN", {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })
+          }/${std[3]!.trim()})`
+        : "",
+    isqs,
+    years: str(r["memberSinceDisplay"]).replace(/Years?/i, (m) => (/s$/i.test(m) ? "yrs" : "yr")),
+    responseRate:
+      Number.isFinite(response) && response >= 60 && response <= 100 ? response : undefined,
+    trustSeal: str(r["tscode"]) !== "",
+    whatsApp: display !== "0" && display !== "false",
+    callable:
+      str(r["pnsdisabled"]) !== "1" &&
+      (str(r["pns"]) !== "" || str(r["mobile"]) !== "" || str(r["phone"]) !== ""),
+  };
+}
 
 /** Map the search endpoint's JSON to listings. Unknown shapes give no matches. */
 export function mapSearchResults(body: unknown): SearchMatch[] {
@@ -38,14 +109,20 @@ export function mapSearchResults(body: unknown): SearchMatch[] {
     const title = str(r["title"]) || str(r["original_title"]);
     if (!/^\d{6,20}$/.test(displayId) || !title) continue;
     const mcat = r["mcatid"];
+    const rating = Number(str(r["supplier_rating"]));
+    const ratingCount = Number(str(r["rating_count"]));
     matches.push({
       displayId,
       title: toPlainText(title),
-      price: str(r["price_f"]) || str(r["itemprice"]),
+      price: toPlainText(str(r["price_f"])) || str(r["itemprice"]),
       company: str(r["companyname"]),
       city: str(r["city"]),
       mcatIds: (Array.isArray(mcat) ? mcat : [mcat]).map(str).filter(Boolean),
-      thumbnail: httpsUrl(r["image"]) || httpsUrl(r["large_image"]),
+      thumbnail: httpsUrl(r["large_image"]) || httpsUrl(r["image"]),
+      rating: Number.isFinite(rating) && rating > 0 && rating <= 5 ? rating : undefined,
+      ratingCount: Number.isInteger(ratingCount) && ratingCount > 0 ? ratingCount : undefined,
+      gstVerified: str(r["gstVerifiedFlag"]) === "1" ? true : undefined,
+      card: cardData(r),
     });
   }
   return matches;
@@ -131,8 +208,9 @@ export type IndiaMartResult = { ok: true; data: IndiaMartProduct } | { ok: false
 const str = (v: unknown) =>
   typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "";
 
+/** https URLs only; IndiaMART's image CDN (imimg.com) also serves http links over https. */
 const httpsUrl = (v: unknown) => {
-  const s = str(v);
+  const s = str(v).replace(/^http:\/\/(([a-z0-9-]+\.)*imimg\.com\/)/i, "https://$1");
   return /^https:\/\//i.test(s) ? s : "";
 };
 
@@ -143,6 +221,10 @@ export function toPlainText(html: string): string {
     .replace(/<\/(p|li|div)>/gi, "\n")
     .replace(/<[^>]+>/g, " ")
     .replace(/&nbsp;/gi, " ")
+    .replace(/&#(\d{1,6});/g, (m, n: string) => {
+      const code = Number(n);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
+    })
     .replace(/&amp;/gi, "&")
     .replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'")

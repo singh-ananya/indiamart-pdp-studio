@@ -8,6 +8,7 @@ import {
   type IndiaMartResult,
   type SearchResult,
 } from "./product";
+import { mapSearchFilters } from "./search-filters";
 
 /**
  * Server function: searches IndiaMART's public product search by name. Same limits
@@ -36,7 +37,12 @@ export const searchIndiaMartProducts = createServerFn({ method: "GET" })
     if (!response.ok)
       return { ok: false, error: `IndiaMART search answered HTTP ${response.status}.` };
     try {
-      return { ok: true, matches: mapSearchResults(await response.json()) };
+      const body: unknown = await response.json();
+      return {
+        ok: true,
+        matches: mapSearchResults(body),
+        filters: mapSearchFilters(body, data.query),
+      };
     } catch {
       return { ok: false, error: "IndiaMART search did not return results." };
     }
