@@ -91,6 +91,10 @@ export interface ResearchControl {
   blockedReason: string | null;
   /** What will be researched, e.g. "32 inch LED TV (MCAT 650708) + 5 product names". */
   target: string;
+  /** Replaces the default explanation (which talks about product pages). */
+  description?: string | undefined;
+  /** Replaces "Research saved to Saved research" in the success message. */
+  savedTitle?: string | undefined;
   run: (
     onProgress: (p: ResearchProgress) => void,
     signal: AbortSignal,
@@ -101,10 +105,12 @@ function progressText(p: ResearchProgress | null): string {
   if (!p) return "";
   if (p.stage === "searching") return `Searching the web (${p.done + 1} of ${p.total})…`;
   if (p.stage === "reading") return `Reading page ${p.done + 1} of ${p.total}…`;
+  if (p.stage === "capturing")
+    return `Screenshotting and reading competitor filter UI ${p.done + 1} of ${p.total}…`;
   return "Saving…";
 }
 
-function ResearchRunner({ research }: { research: ResearchControl }) {
+export function ResearchRunner({ research }: { research: ResearchControl }) {
   const [progress, setProgress] = useState<ResearchProgress | null>(null);
   const [message, setMessage] = useState<Message>(null);
   const controller = useRef<AbortController | null>(null);
@@ -119,7 +125,11 @@ function ResearchRunner({ research }: { research: ResearchControl }) {
       const result = await research.run(setProgress, abort.signal);
       setMessage(
         result.saved
-          ? { kind: "success", title: "Research saved to Saved research", lines: result.summary }
+          ? {
+              kind: "success",
+              title: research.savedTitle ?? "Research saved to Saved research",
+              lines: result.summary,
+            }
           : {
               kind: "error",
               title: "Research was not saved — nothing changed",
@@ -138,8 +148,8 @@ function ResearchRunner({ research }: { research: ResearchControl }) {
         <div>
           <p className="text-sm font-medium">Research with your AI key</p>
           <p className="text-xs text-muted-foreground">
-            Searches the web for {research.target}, reads up to 20 non-IndiaMART product pages and
-            keeps only findings whose quotes appear on the page. Uses your OpenRouter credit.
+            {research.description ??
+              `Searches the web for ${research.target}, reads up to 20 non-IndiaMART product pages and keeps only findings whose quotes appear on the page. Uses your OpenRouter credit.`}
           </p>
         </div>
         <div className="flex gap-2">

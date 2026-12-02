@@ -22,6 +22,7 @@ import { ProductPicker } from "@/components/pdp/product-picker";
 import { StudioFileControls } from "@/components/pdp/studio-file-controls";
 import { ViewportControls } from "@/components/pdp/viewport-controls";
 import { AiKeyPanel } from "@/components/pdp/ai-key-panel";
+import { SearchFilterStudio } from "@/components/search/search-filter-studio";
 import { ProductSourceRow } from "@/components/pdp/product-source-row";
 import { useAiSettings } from "@/hooks/use-ai-settings";
 import { useProductSources } from "@/hooks/use-product-sources";
@@ -33,6 +34,7 @@ import { designConcepts } from "@/lib/ai/design";
 import { runBenchmarkResearch, type ResearchResult } from "@/lib/ai/research";
 import { benchmarkMatchesMcat, inspectedEntries } from "@/lib/pdp/benchmark";
 import type { BenchmarkRemote } from "@/lib/pdp/benchmark-store";
+import type { FilterBenchmarkRemote } from "@/lib/search/filter-benchmark-store";
 import { CONCEPTS, generateConcepts } from "@/lib/pdp/concepts";
 import { EMPTY_PRODUCT } from "@/lib/pdp/demo-data";
 import type { FoldReport } from "@/lib/pdp/devices";
@@ -88,6 +90,8 @@ interface PdpStudioProps {
   benchmarkRemote?: BenchmarkRemote;
   /** Shared saved results; defaults to Supabase. */
   savedResultsRemote?: SavedResultsRemote;
+  /** Search-filter benchmark research storage; defaults to Supabase. */
+  filterBenchmarkRemote?: FilterBenchmarkRemote;
   /** Network access for the AI provider; injected in tests. */
   aiFetch?: typeof fetch;
   /** Reads one IndiaMART product; defaults to the app's server function. */
@@ -110,6 +114,7 @@ export function PdpStudio({
   mcatStorage,
   benchmarkRemote,
   savedResultsRemote,
+  filterBenchmarkRemote,
   aiFetch,
   productFetch = defaultProductFetch,
   productSearch = defaultProductSearch,
@@ -130,6 +135,8 @@ export function PdpStudio({
   const activeConfig = mcatConfig.active;
 
   const [tab, setTab] = useState("concepts");
+  /** Which tool is shown. Both stay mounted so switching keeps each one's work. */
+  const [mode, setMode] = useState<"pdp" | "search">("pdp");
 
   const liveCtx = useMemo(() => parsePdpContext(contextJson), [contextJson]);
 
@@ -401,26 +408,71 @@ export function PdpStudio({
           <div className="flex min-w-0 flex-col gap-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="outline">
-                MCAT config shared via Supabase · @indiamart.com sign-in
+                {mode === "pdp"
+                  ? "MCAT config shared via Supabase · @indiamart.com sign-in"
+                  : "Filters from IndiaMART search · no MCAT config"}
               </Badge>
             </div>
-            <h1 className="text-xl font-bold tracking-tight sm:text-2xl">PDP Genie</h1>
+            <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
+              {mode === "pdp" ? "PDP Genie" : "Search Genie"}
+            </h1>
             <p className="text-sm text-muted-foreground">
-              UI/UX benchmarking and layout concepts for IndiaMART product detail pages. Everything
-              you see is for layout design only.
+              {mode === "pdp"
+                ? "UI/UX benchmarking and layout concepts for IndiaMART product detail pages. Everything you see is for layout design only."
+                : "Search page filter designs for mobile and desktop, built from the filters IndiaMART's own search returns. Everything you see is for layout design only."}
             </p>
+            <div
+              role="group"
+              aria-label="Page type"
+              className="mt-1 inline-flex w-fit rounded-lg border bg-muted p-0.5"
+            >
+              {(
+                [
+                  ["pdp", "PDP"],
+                  ["search", "Search"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={mode === value}
+                  onClick={() => setMode(value)}
+                  className={
+                    mode === value
+                      ? "rounded-md bg-background px-4 py-1.5 text-sm font-semibold shadow-sm"
+                      : "rounded-md px-4 py-1.5 text-sm font-medium text-muted-foreground"
+                  }
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
-          <SavedResultsButton
-            results={savedResults.results}
-            signedIn={signedIn && savedResults.configured}
-            loading={savedResults.loading}
-            errors={savedResults.errors}
-            onOpen={openSavedResult}
-          />
+          {mode === "pdp" && (
+            <SavedResultsButton
+              results={savedResults.results}
+              signedIn={signedIn && savedResults.configured}
+              loading={savedResults.loading}
+              errors={savedResults.errors}
+              onOpen={openSavedResult}
+            />
+          )}
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
+      <main hidden={mode !== "search"} className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+        {mode === "search" && <AiKeyPanel ai={ai} fetchImpl={aiFetch} />}
+        <div className="mt-6">
+          <SearchFilterStudio
+            search={productSearch}
+            signedIn={signedIn}
+            ai={ai}
+            aiFetch={aiFetch}
+            filterBenchmarkRemote={filterBenchmarkRemote}
+          />
+        </div>
+      </main>
+      <main hidden={mode !== "pdp"} className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
         {loadWarning && (
           <p
             role="alert"
@@ -430,7 +482,7 @@ export function PdpStudio({
           </p>
         )}
         <McatConfigPanel mcat={mcatConfig} />
-        <AiKeyPanel ai={ai} fetchImpl={aiFetch} />
+        {mode === "pdp" && <AiKeyPanel ai={ai} fetchImpl={aiFetch} />}
         <Card>
           <CardHeader>
             <CardTitle>Step 1 — Brief</CardTitle>

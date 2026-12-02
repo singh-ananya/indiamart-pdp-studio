@@ -1,0 +1,427 @@
+{
+ "total_results": 1780,
+ "mcatname": "LED TV",
+ "priceData": {
+  "mcatId": "44612",
+  "filters": [
+   {
+    "displayName": "Below ₹8,000",
+    "minPrice": 0,
+    "unit": "Piece",
+    "maxPrice": 8000,
+    "order": 1
+   },
+   {
+    "displayName": "₹8,001 - ₹10,000",
+    "minPrice": 8001,
+    "unit": "Piece",
+    "maxPrice": 10000,
+    "order": 2
+   },
+   {
+    "displayName": "₹10,001 - ₹15,000",
+    "minPrice": 10001,
+    "unit": "Piece",
+    "maxPrice": 15000,
+    "order": 3
+   },
+   {
+    "displayName": "Above ₹15,001",
+    "minPrice": 15001,
+    "unit": "Piece",
+    "order": 4
+   }
+  ]
+ },
+ "city": [
+  "Delhi",
+  "3899",
+  "Mumbai",
+  "1278",
+  "Bengaluru",
+  "1127",
+  "Pune",
+  "1020"
+ ],
+ "bizData": [
+  {
+   "NAME": "All",
+   "LINK": "/isearch.php",
+   "QUERY": "?s=led tv"
+  },
+  {
+   "NAME": "Manufacturer",
+   "LINK": "/isearch.php",
+   "QUERY": "?s=led tv&biz=10"
+  },
+  {
+   "NAME": "Exporter",
+   "LINK": "/isearch.php",
+   "QUERY": "?s=led tv&biz=20"
+  },
+  {
+   "NAME": "Wholesaler",
+   "LINK": "/isearch.php",
+   "QUERY": "?s=led tv&biz=30"
+  },
+  {
+   "NAME": "Retailer",
+   "LINK": "/isearch.php",
+   "QUERY": "?s=led tv&biz=40"
+  }
+ ],
+ "filterData": {
+  "businessCredentials": {
+   "label": "Business Credentials",
+   "options": [
+    {
+     "displayName": "Annual turnover ₹5 Cr+",
+     "filterValue": "annualTurnoverBucket1"
+    },
+    {
+     "displayName": "GST registered 3+ years",
+     "filterValue": "gstRegistrationYearBucket1"
+    }
+   ]
+  }
+ },
+ "annualTurnover": [
+  {
+   "displayName": "Under 1.5 Crore",
+   "filterValue": "bucket1"
+  },
+  {
+   "displayName": "1.5 - 5 Crore",
+   "filterValue": "bucket2"
+  },
+  {
+   "displayName": "Above 5 Crore",
+   "filterValue": "bucket3"
+  }
+ ],
+ "gstRegistrationYears": [
+  {
+   "displayName": "Under 1 year",
+   "min": 0,
+   "max": 1
+  },
+  {
+   "displayName": "1 - 3 years",
+   "min": 1,
+   "max": 3
+  },
+  {
+   "displayName": "Above 3 years",
+   "min": 3
+  }
+ ],
+ "categoryNames": [
+  {
+   "id": "44612",
+   "name": "LED TV"
+  },
+  {
+   "id": "30517",
+   "name": "LCD Television"
+  },
+  {
+   "id": "184301",
+   "name": "Sony LED TV"
+  }
+ ],
+ "topmost_mcat": {
+  "name": "LED TV",
+  "isq": [
+   {
+    "name": "Brand",
+    "options": [
+     "Samsung",
+     "LG",
+     "Sony",
+     "Xiaomi",
+     "OnePlus",
+     "TCL"
+    ],
+    "is_buyer_isq": false
+   },
+   {
+    "name": "Smart TV",
+    "options": [
+     "Yes",
+     "No",
+     "Other"
+    ],
+    "is_buyer_isq": false
+   },
+   {
+    "name": "Warranty",
+    "options": [
+     "No Warranty",
+     "6 Months",
+     "1 Year",
+     "2 Year",
+     "3 Year"
+    ],
+    "is_buyer_isq": false
+   },
+   {
+    "name": "USB Ports",
+    "options": [
+     "1 Port",
+     "2 Ports",
+     "3 Ports",
+     "4 Ports"
+    ],
+    "is_buyer_isq": false
+   },
+   {
+    "name": "Brand",
+    "options": [
+     "LG",
+     "Assembled",
+     "Samsung",
+     "Sony",
+     "MI",
+     "OnePlus"
+    ],
+    "is_buyer_isq": true
+   },
+   {
+    "name": "Quantity",
+    "options": [
+     "None"
+    ],
+    "is_buyer_isq": true
+   },
+   {
+    "name": "Screen Size",
+    "options": [
+     "32 inch",
+     "55 inch",
+     "43 inch",
+     "65 inch",
+     "50 inch",
+     "24 inch"
+    ],
+    "is_buyer_isq": true
+   },
+   {
+    "name": "Quantity Unit",
+    "options": [
+     "Piece"
+    ],
+    "is_buyer_isq": true
+   },
+   {
+    "name": "Device Category",
+    "options": [
+     "Smart",
+     "Commercial",
+     "Non Smart"
+    ],
+    "is_buyer_isq": true
+   },
+   {
+    "name": "Usage/Application",
+    "options": [
+     "Residential/Home",
+     "Hotel",
+     "Corporate/Office",
+     "Retail/Advertising",
+     "Education",
+     "Hospital"
+    ],
+    "is_buyer_isq": true
+   }
+  ]
+ },
+ "results": [
+  {
+   "fields": {
+    "displayid": "2859003534155",
+    "title": "100 Inch Tizen Led TV",
+    "price_f": "&#8377; 1.65 Lakh/Piece",
+    "companyname": "Haver Electric Private Limited",
+    "city": "Faridabad",
+    "mcatid": [
+     "184300"
+    ],
+    "supplier_rating": 4.6,
+    "rating_count": 33,
+    "gstVerifiedFlag": "1",
+    "isq": [
+     "Resolution==3840 × 2160 pixels",
+     "Display Type==QLED",
+     "Application Type==Hospitality",
+     "Connectivity==Wi-Fi + Ethernet",
+     "Speaker Type==3 ch",
+     "Voltage==240 v",
+     "Warranty==1 years",
+     "Power Consumption==120 w",
+     "Brightness==300 nit",
+     "Smart TV==Tizen"
+    ]
+   }
+  },
+  {
+   "fields": {
+    "displayid": "2854851636162",
+    "title": "43inch(109cm) UHD-4K Trion Smart LED TV",
+    "price_f": "&#8377; 20,000/Piece",
+    "companyname": "Trion Global Solution LLP",
+    "city": "Greater Noida",
+    "mcatid": [
+     "183343"
+    ],
+    "supplier_rating": 4.2,
+    "rating_count": 171,
+    "gstVerifiedFlag": "1",
+    "isq": [
+     "Display Resolution==Full HD",
+     "Refresh Rate==50 Hz",
+     "Operating System==Android TV",
+     "Smart TV==Yes",
+     "Screen Size==43 Inch",
+     "Brand==TRION",
+     "Screen Type==LED"
+    ]
+   }
+  },
+  {
+   "fields": {
+    "displayid": "2859749621673",
+    "title": "Led Tv 40 Inch",
+    "price_f": "&#8377; 10,800/Piece",
+    "companyname": "Saanvi Electricals Private Limited",
+    "city": "New Delhi",
+    "mcatid": [
+     "44612"
+    ],
+    "supplier_rating": 4.4,
+    "rating_count": 29,
+    "gstVerifiedFlag": "1",
+    "isq": [
+     "Screen Resolution==HD Ready",
+     "Smart TV==Yes",
+     "Screen Shape==Flat",
+     "Refresh Rate==60 Hz",
+     "Operating System==Android TV",
+     "HDMI Ports==2 Ports",
+     "USB Ports==2 Ports",
+     "Warranty==1 Year",
+     "Screen Size==40 inch"
+    ]
+   }
+  }
+ ],
+ "price_filter_data": [
+  {
+   "unit": "piece",
+   "productCount": 12319,
+   "minPrice": 12,
+   "maxPrice": 3299990,
+   "buckets20": [
+    {
+     "s": 12,
+     "e": 165011,
+     "c": 1954
+    },
+    {
+     "s": 165011,
+     "e": 330010,
+     "c": 137
+    },
+    {
+     "s": 330010,
+     "e": 495009,
+     "c": 58
+    },
+    {
+     "s": 495009,
+     "e": 660008,
+     "c": 37
+    },
+    {
+     "s": 660008,
+     "e": 825007,
+     "c": 13
+    },
+    {
+     "s": 825007,
+     "e": 990005,
+     "c": 7
+    },
+    {
+     "s": 990005,
+     "e": 1155004,
+     "c": 5
+    },
+    {
+     "s": 1155004,
+     "e": 1320003,
+     "c": 3
+    },
+    {
+     "s": 1320003,
+     "e": 1485002,
+     "c": 0
+    },
+    {
+     "s": 1485002,
+     "e": 1650001,
+     "c": 3
+    },
+    {
+     "s": 1650001,
+     "e": 1815000,
+     "c": 0
+    },
+    {
+     "s": 1815000,
+     "e": 1979999,
+     "c": 1
+    },
+    {
+     "s": 1979999,
+     "e": 2144998,
+     "c": 2
+    },
+    {
+     "s": 2144998,
+     "e": 2309997,
+     "c": 0
+    },
+    {
+     "s": 2309997,
+     "e": 2474996,
+     "c": 0
+    },
+    {
+     "s": 2474996,
+     "e": 2639994,
+     "c": 0
+    },
+    {
+     "s": 2639994,
+     "e": 2804993,
+     "c": 1
+    },
+    {
+     "s": 2804993,
+     "e": 2969992,
+     "c": 0
+    },
+    {
+     "s": 2969992,
+     "e": 3134991,
+     "c": 0
+    },
+    {
+     "s": 3134991,
+     "e": 3299990,
+     "c": 2
+    }
+   ]
+  }
+ ]
+}
