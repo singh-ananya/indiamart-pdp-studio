@@ -20,31 +20,51 @@ import { useFilterBenchmarks } from "@/hooks/use-filter-benchmarks";
 import {
   coverageSummary,
   MAX_PAGES,
+  MIN_COMPETITORS,
+  TOP_SITES,
   runFilterResearch,
   type FilterResearchResult,
 } from "@/lib/ai/filter-research";
 import { BenchmarkReferences } from "@/components/search/benchmark-references";
 import { SavedSearchesButton } from "@/components/search/saved-searches-button";
 import { CurrentIndiaMartDesktop } from "@/components/search/im-desktop";
-import { CompetitorPicker } from "@/components/search/competitor-picker";
-import { competitorsFor, type CompetitorSelection } from "@/lib/search/competitors";
 import type { SearchMatch, SearchResult } from "@/lib/indiamart/product";
 import type { SearchFilters } from "@/lib/indiamart/search-filters";
 import { DEFAULT_VIEWPORTS, type Viewport } from "@/lib/pdp/studio-state";
 import type { DeviceMode } from "@/lib/pdp/types";
 import {
   categoryKey,
-  countFilterPatterns,
   FILTER_PATTERNS,
   inspectedFilterEntries,
 } from "@/lib/search/filter-benchmark";
 import type { FilterBenchmarkRemote } from "@/lib/search/filter-benchmark-store";
 import {
+  benchmarkSitesKnown,
   conceptFromSpec,
-  generateFilterConcepts,
+  designShownOn,
+  fixedSpecs,
+  keywordSites,
+  layoutSitesOf,
   MIN_REFERENCES,
 } from "@/lib/search/filter-concepts";
-import { designSearchFilters, storedDesignSpecs } from "@/lib/ai/filter-design";
+import { sitesWithoutLayout } from "@/lib/search/competitor-layouts";
+import {
+  AI_DESIGN_COUNT,
+  checkRecommendation,
+  designSearchFilters,
+  layoutIdsFor,
+  storedDesignSpecs,
+} from "@/lib/ai/filter-design";
+import { searchDesignModels, searchModelOf, webEngine } from "@/lib/ai/providers";
+import { TopSites } from "./top-sites";
+import { ALL_GROUPS, groupById, groupFor } from "@/lib/search/competitors";
+import {
+  PAGE_FILTER_ORDER,
+  PAGE_FILTER_TYPES,
+  pageFilterGroups,
+  pageFilterTypes,
+  typeOfKind,
+} from "@/lib/search/page-filters";
 
 interface SearchFilterStudioProps {
   /** Searches IndiaMART; the same server function the PDP products use. */
@@ -81,6 +101,50 @@ function currentVariant(filters: SearchFilters): string {
     : text;
 }
 
+/** IndiaMART's four filter types, by importance, and which the page shows for this keyword. */
+function PageFiltersSummary({ filters }: { filters: SearchFilters }) {
+  const groups = pageFilterGroups(filters);
+  const { missing, notOnPage } = pageFilterTypes(filters);
+  return (
+    <div className="mt-4 space-y-1" aria-label="IndiaMART filters on this page">
+      <p className="text-sm font-medium">
+        IndiaMART’s filters for “{filters.query}” — designs use only these
+      </p>
+      <ul className="space-y-1 text-xs">
+        {PAGE_FILTER_ORDER.map((t) => {
+          const shown = groups.filter((g) => typeOfKind(g.kind) === t);
+          const info = PAGE_FILTER_TYPES[t];
+          return (
+            <li key={t} className="flex flex-wrap items-center gap-2">
+              <span className="w-36 shrink-0 font-medium">{info.label}</span>
+              <Badge variant={info.importance === "high" ? "default" : "secondary"}>
+                {info.importance === "high"
+                  ? "Most important"
+                  : info.importance === "medium"
+                    ? "Medium"
+                    : "Low"}
+              </Badge>
+              {missing.includes(t) ? (
+                <span className="text-muted-foreground">No IndiaMART data — not used</span>
+              ) : (
+                <span className="text-muted-foreground">
+                  {shown
+                    .map((g) => `${g.label} (${g.options.length})`)
+                    .join(", ")
+                    .slice(0, 200)}
+                  {notOnPage.includes(t) &&
+                    " — not on today’s page; from IndiaMART’s category data"}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="text-xs text-muted-foreground">No sort option is suggested.</p>
+    </div>
+  );
+}
+
 function readFileText(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -106,12 +170,12 @@ export function SearchFilterStudio({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  /** The category group the user picked; null = the one the keyword matches. */
+  const [groupChoice, setGroupChoice] = useState<string | null>(null);
   const [tab, setTab] = useState<DesignTab>("current");
   const [device, setDevice] = useState<DeviceMode>("mobile");
   const [viewports, setViewports] = useState<Record<DeviceMode, Viewport>>(DEFAULT_VIEWPORTS);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  /** Competitor websites the research is limited to; chosen per search, editable. */
-  const [competitors, setCompetitors] = useState<CompetitorSelection>({ groups: [], domains: [] });
   const [importMessage, setImportMessage] = useState<{ ok: boolean; lines: string[] } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   /** Where the first listing starts, per design and screen size (CSS px). */
@@ -133,39 +197,79 @@ export function SearchFilterStudio({
     );
   }, [benchmarks.sets, category, pinnedId]);
 
-  // AI designs saved with the research are shown (no key needed); otherwise the fixed five.
+  // AI designs saved with the research are shown (no key needed); otherwise the six fixed designs.
   const [showFixed, setShowFixed] = useState(false);
   const aiDesign = research?.file.aiDesign ?? null;
-  const concepts = useMemo(() => {
-    if (!loaded) return [];
+  const aiSpecs = useMemo(
+    () =>
+      loaded && aiDesign && !showFixed
+        ? storedDesignSpecs(aiDesign, loaded.filters, research?.file ?? null)
+        : null,
+    [loaded, research, aiDesign, showFixed],
+  );
+  // Once research knows the keyword's benchmark websites, a design is shown on a device only
+  // if its layout for that device comes from a screenshot of one of them (user request,
+  // Dec 2026: e.g. no Nykaa layout for “prefabricated structures”).
+  // When none of this keyword's competitors has a layout for the device, IndiaMART's six
+  // general templates are shown instead, labelled as such (user choice, Dec 2026: designs
+  // come from the found search pages; templates only when none could be read).
+  const { concepts, hidden, templates } = useMemo(() => {
+    if (!loaded) return { concepts: [], hidden: [], templates: false };
     const file = research?.file ?? null;
-    if (aiDesign && !showFixed) {
-      return storedDesignSpecs(aiDesign, loaded.filters, file).map((spec) =>
-        conceptFromSpec(loaded.filters, file, device, spec),
-      );
+    const specs = aiSpecs ?? fixedSpecs();
+    const shown = specs.filter((spec) => designShownOn(spec, device, file));
+    if (shown.length === 0) {
+      return {
+        concepts: fixedSpecs().map((spec) => conceptFromSpec(loaded.filters, file, device, spec)),
+        hidden: [],
+        templates: true,
+      };
     }
-    return generateFilterConcepts(loaded.filters, file, device);
-  }, [loaded, research, device, aiDesign, showFixed]);
+    return {
+      concepts: shown.map((spec) => conceptFromSpec(loaded.filters, file, device, spec)),
+      hidden: specs.filter((spec) => !designShownOn(spec, device, file)),
+      templates: false,
+    };
+  }, [loaded, research, device, aiSpecs]);
+  const topSiteNames = keywordSites(research?.file ?? null);
+  /** The design the recommendation model picked (only while it still matches). */
+  const recommendation = aiSpecs ? checkRecommendation(aiDesign, aiSpecs) : null;
 
   // "Generate 5 AI Designs": the AI designs from IndiaMART's data and the benchmark.
   const [designStatus, setDesignStatus] = useState<
-    { kind: "busy" } | { kind: "error"; text: string } | { kind: "done"; lines: string[] } | null
+    | { kind: "busy" }
+    | { kind: "error"; text: string }
+    | { kind: "done"; lines: string[]; corrections: string[] }
+    | null
   >(null);
-  const aiReady = ai.active.apiKey.trim() !== "" && ai.active.model.trim() !== "";
+  // Stage 2: the design models (two designs each); stage 3: the recommendation model.
+  const designModels = searchDesignModels(ai.active);
+  const judgeModel = ai.active.judgeModel?.trim() ?? "";
+  const aiReady = ai.design.apiKey.trim() !== "" && designModels.some(Boolean);
+  // Research made before the competitor search (no group recorded): run it again.
+  const oldResearch = !!research && !research.file.group;
+  // No benchmark website has a screenshot in the layout library: no design could be shown,
+  // so the AI run would only cost money.
+  const noLayouts =
+    !!research && benchmarkSitesKnown(research.file) && layoutIdsFor(research.file).length === 0;
   const designBlocked = !research
     ? "Run the benchmark research in Step 2 first — the AI designs from it."
-    : !signedIn
-      ? "Sign in first — AI designs are saved with the research for the team."
-      : !aiReady
-        ? "Add your AI key above to get AI designs; the five fixed designs are shown without it."
-        : null;
+    : noLayouts
+      ? "Not available yet: none of this keyword’s competitors has a screenshot in the layout library, so AI designs could not be taken from them (see the box below)."
+      : !signedIn
+        ? "Sign in first — AI designs are saved with the research for the team."
+        : !aiReady
+          ? "Add your AI key above to get AI designs; the six fixed designs are shown without it."
+          : null;
   const generateDesigns = async () => {
     if (!loaded || !research || designBlocked) return;
     setDesignStatus({ kind: "busy" });
     try {
       const result = await designSearchFilters({
         provider: ai.settings.provider,
-        settings: ai.active,
+        settings: ai.design,
+        models: designModels,
+        judgeModel,
         filters: loaded.filters,
         benchmark: research.file,
         ...(aiFetch ? { fetchImpl: aiFetch } : {}),
@@ -176,19 +280,28 @@ export function SearchFilterStudio({
       );
       if (saved.ok) setPinnedId(saved.set.id);
       setShowFixed(false);
-      setTab(`ai-1`);
+      setTab(result.recommendation?.id ?? "ai-1");
       setDesignStatus({
         kind: "done",
         lines: [
-          `${result.specs.filter((s) => s.source === "ai").length} of 5 designs by ${ai.active.model.trim()}.`,
+          `${result.specs.filter((s) => s.source === "ai").length} of ${AI_DESIGN_COUNT} designs by AI: ${result.perModel
+            .map((m) => `${m.model} ${m.designs}`)
+            .join(", ")}.`,
+          result.recommendation
+            ? `Recommended by ${result.recommendation.model}: “${result.recommendation.name}”.`
+            : judgeModel
+              ? "No design was recommended (see below)."
+              : "No recommendation model is set in Your AI key.",
           ...(result.cost !== null
             ? [`Cost reported by OpenRouter: $${result.cost.toFixed(4)}.`]
             : []),
           ...(saved.ok
             ? ["Saved with the research — Saved searches shows them without a key."]
             : [`Not saved: ${saved.errors[0] ?? "unknown error"}`]),
-          ...result.corrections.map((c) => `Corrected: ${c}`),
+          // A model that failed stays visible; the rest are technical clean-ups.
+          ...result.corrections.filter((c) => / gave \d+ of \d+ designs/.test(c)),
         ],
+        corrections: result.corrections.filter((c) => !/ gave \d+ of \d+ designs/.test(c)),
       });
     } catch (error) {
       setDesignStatus({
@@ -200,7 +313,7 @@ export function SearchFilterStudio({
   // Mobile and desktop have their own designs; a tab from the other device shows the baseline.
   const concept = tab === "current" ? null : (concepts.find((c) => c.id === tab) ?? null);
   const designNote = !research
-    ? "The five designs below use IndiaMART's own filter data. Run the benchmark research in Step 2 to see which competitor websites each one is taken from."
+    ? "The six designs below use IndiaMART's own filter data. Run the benchmark research in Step 2 to see which competitor websites each one is taken from."
     : null;
   const viewport = viewports[device];
   const measureKey = (id: DesignTab) => `${id}@${viewport.width}x${viewport.height}`;
@@ -220,6 +333,7 @@ export function SearchFilterStudio({
     setError(null);
     // A new keyword replaces the old results; never show one keyword's designs under another.
     setLoaded(null);
+    setGroupChoice(null);
     try {
       const result = await search(term);
       if (!result.ok) {
@@ -228,9 +342,6 @@ export function SearchFilterStudio({
         setError(`IndiaMART returned no filter data for “${term}”. Try a broader term.`);
       } else {
         setLoaded({ filters: result.filters, matches: result.matches });
-        setCompetitors(
-          competitorsFor([term, result.filters.categoryName, result.filters.topCategory]),
-        );
         setSelected(new Set());
         setListingTop({});
         setImportMessage(null);
@@ -250,9 +361,14 @@ export function SearchFilterStudio({
       return next;
     });
 
+  // The category group: its B2B / e-commerce websites are benchmarked first (competitors.ts).
+  const group = groupChoice
+    ? groupById(groupChoice)
+    : groupFor(loaded ? [loaded.filters.query, loaded.filters.categoryName] : []);
+
   const researchControl: ResearchControl = {
     target: `“${category}” listing pages`,
-    description: `Searches the whole web for “${category}” (buy online, suppliers, price list…) — the sites that come up are this keyword’s competitors — plus the known competitors below, never IndiaMART. Reads their listing pages until each of the five designs is taken from ${MIN_REFERENCES} competitor websites (up to ${MAX_PAGES} pages), keeping a filter only when the quoted words appear on the page. Uses your OpenRouter credit.`,
+    description: `Stage 1 of 3. ${searchModelOf(ai.active) || "The search model"} searches the web for “${category}” and takes the top ${TOP_SITES} websites it finds (marketplaces, online stores, B2B portals; never IndiaMART). ${ai.active.model.trim() || "The research model"} looks for each one’s search or listing page — only websites where one is read count as competitors. If fewer than ${MIN_COMPETITORS} are found, the ${group.label} websites (${group.domains.join(", ")}) are added. It reads their pages until each of the six designs is taken from ${MIN_REFERENCES} of them (up to ${MAX_PAGES} pages), keeping a filter only when the quoted words appear on the page. Uses your OpenRouter credit.${webEngine(searchModelOf(ai.active)) === "exa" ? ` Note: ${searchModelOf(ai.active)} has no web search of its own, so the web-found websites come from Exa and are often small shops; Grok (x-ai/grok-4.7) ranks marketplaces better.` : ""}`,
     savedTitle: "Research saved — shared with everyone signed in",
     blockedReason: !signedIn
       ? "Sign in with your @indiamart.com email first (PDP tab → MCAT configuration card) — research is saved for the team."
@@ -272,7 +388,7 @@ export function SearchFilterStudio({
           provider: ai.settings.provider,
           settings: ai.active,
           category,
-          competitors: competitors.domains,
+          group,
           onProgress,
           signal,
           ...(aiFetch ? { fetchImpl: aiFetch } : {}),
@@ -290,6 +406,15 @@ export function SearchFilterStudio({
       return {
         saved: true,
         summary: [
+          result.competitors.length > 0
+            ? `Search or listing page read on: ${result.competitors.join(", ")}.`
+            : `No competitor search page could be read for “${category}”.`,
+          result.groupAdded.length > 0
+            ? `The web search found fewer than ${MIN_COMPETITORS} competitors, so the ${group.label} websites were added: ${result.groupAdded.join(", ")}.`
+            : `${group.label} websites not needed: the web search found ${MIN_COMPETITORS} or more competitors.`,
+          result.topSites.length > 0
+            ? `Top websites for “${category}”: ${result.topSites.map((t) => `${t.rank}. ${t.site}`).join(", ")}.`
+            : "The web search returned no top websites.",
           `${total} listing pages: ${inspected} inspected, ${total - inspected} could not be inspected.`,
           `${result.droppedObservations} AI observation(s) dropped because their quote was not on the page.`,
           result.cost !== null
@@ -350,7 +475,6 @@ export function SearchFilterStudio({
     return `First listing starts at ${px} px (${share}% of the ${viewport.height} px screen)${diff}.`;
   };
 
-  const patternCounts = countFilterPatterns(research?.file ?? null);
   const inspectedCount = inspectedFilterEntries(research?.file ?? null).length;
 
   return (
@@ -409,6 +533,7 @@ export function SearchFilterStudio({
               {error}
             </p>
           )}
+          {loaded && <PageFiltersSummary filters={loaded.filters} />}
         </CardContent>
       </Card>
 
@@ -417,7 +542,7 @@ export function SearchFilterStudio({
           <CardHeader>
             <CardTitle>Step 2 — Benchmark other sites’ filters</CardTitle>
             <CardDescription>
-              Which filters do other e-commerce and B2B sites offer on their “{category}” listing
+              Which websites rank for “{category}”, and which filters do they offer on their listing
               pages? Every finding quotes the page it came from; IndiaMART is never a benchmark.
               Text excerpts do not show layout, so this records which filters exist, not how they
               look.
@@ -435,6 +560,12 @@ export function SearchFilterStudio({
                 {research.file.entries.length} pages, {inspectedCount} inspected) by{" "}
                 {research.uploadedBy}. Viewing it needs no AI key; running it again replaces it for
                 everyone.
+                {oldResearch && (
+                  <span className="mt-1 block font-medium">
+                    It was made before the competitor search. Run the research again to find this
+                    keyword’s competitors and their search pages.
+                  </span>
+                )}
               </p>
             ) : (
               <p className="text-sm text-muted-foreground">
@@ -448,11 +579,27 @@ export function SearchFilterStudio({
                 {line}
               </p>
             ))}
-            <CompetitorPicker
-              domains={competitors.domains}
-              groups={competitors.groups}
-              onChange={(domains) => setCompetitors((prev) => ({ ...prev, domains }))}
-            />
+            <div className="space-y-1.5">
+              <Label htmlFor="search-group">Category group (backup competitors)</Label>
+              <select
+                id="search-group"
+                value={group.id}
+                onChange={(event) => setGroupChoice(event.target.value)}
+                className="h-9 w-full rounded-md border bg-background px-2 text-sm sm:w-auto"
+              >
+                {ALL_GROUPS.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.label} — {g.kind}
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs text-muted-foreground">
+                {groupChoice ? "Chosen by you" : "Matched from the keyword"}: {group.kind} websites{" "}
+                {group.domains.join(", ")}. They are added only if the web search finds fewer than{" "}
+                {MIN_COMPETITORS} competitors for “{category}”. Change it before running the
+                research.
+              </p>
+            </div>
             <ResearchRunner research={researchControl} />
             <div className="flex flex-wrap items-center gap-2">
               <input
@@ -503,26 +650,7 @@ export function SearchFilterStudio({
 
             {research && (
               <div className="space-y-3">
-                <div>
-                  <p className="text-sm font-medium">Filters seen across {inspectedCount} sites</p>
-                  {patternCounts.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">No filters were recorded.</p>
-                  ) : (
-                    <ul className="mt-1 space-y-1 text-xs">
-                      {patternCounts.map(({ pattern, sites }) => (
-                        <li key={pattern} className="flex flex-wrap items-center gap-2">
-                          <span className="w-14 shrink-0 font-medium tabular-nums">
-                            {sites.length} / {inspectedCount}
-                          </span>
-                          <span>{FILTER_PATTERNS[pattern].label}</span>
-                          {FILTER_PATTERNS[pattern].kind === null && (
-                            <Badge variant="outline">No IndiaMART data</Badge>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
+                <TopSites file={research.file} />
                 <details className="rounded-md border px-3 py-2">
                   <summary className="cursor-pointer text-sm font-medium">
                     Benchmarked sites ({research.file.entries.length})
@@ -574,10 +702,10 @@ export function SearchFilterStudio({
           <CardHeader>
             <CardTitle>Step 3 — Filter designs</CardTitle>
             <CardDescription>
-              Today’s IndiaMART filter area next to five suggested designs, benchmarked against the
-              competitor websites for this keyword — each with its rationale and the websites it is
-              taken from. Tap options in a preview to see the selected state; previews do not re-run
-              the search.
+              Today’s IndiaMART filter area next to six suggested designs (one with every filter
+              open), benchmarked against the competitor websites for this keyword — each with its
+              rationale and the websites it is taken from. Tap options in a preview to see the
+              selected state; previews do not re-run the search.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -589,18 +717,20 @@ export function SearchFilterStudio({
                 onClick={() => void generateDesigns()}
               >
                 <Sparkles className="size-4" />
-                {designStatus?.kind === "busy" ? "Designing…" : "Generate 5 AI Designs"}
+                {designStatus?.kind === "busy"
+                  ? "Designing…"
+                  : `Generate ${AI_DESIGN_COUNT} AI Designs`}
               </Button>
               <span className="text-xs text-muted-foreground">
                 {designBlocked ??
-                  `The AI (${ai.active.model.trim()}) designs 5 filter UIs for mobile and desktop from IndiaMART’s data and the competitor benchmark.`}
+                  `${designModels.join(", ")} design ${AI_DESIGN_COUNT} filter UIs for mobile and desktop from IndiaMART’s data and the competitor benchmark${judgeModel ? `; ${judgeModel} recommends one` : ""}.`}
               </span>
             </div>
             {aiDesign && (
               <p className="text-xs text-muted-foreground">
                 {showFixed
-                  ? "Showing the five fixed designs. "
-                  : `AI designs by ${aiDesign.model} on ${aiDesign.generatedAt.slice(0, 10)}. `}
+                  ? "Showing the six fixed designs. "
+                  : `AI designs by ${(aiDesign.models ?? [aiDesign.model]).join(", ")} on ${aiDesign.generatedAt.slice(0, 10)}. `}
                 <button
                   type="button"
                   className="font-medium underline underline-offset-2"
@@ -629,12 +759,60 @@ export function SearchFilterStudio({
                 ))}
               </ul>
             )}
+            {designStatus?.kind === "done" && designStatus.corrections.length > 0 && (
+              <details className="text-xs text-muted-foreground">
+                <summary className="cursor-pointer">
+                  {designStatus.corrections.length} automatic correction
+                  {designStatus.corrections.length === 1 ? "" : "s"} to the AI’s answers (details)
+                </summary>
+                <ul className="mt-1 list-inside list-disc">
+                  {designStatus.corrections.map((c) => (
+                    <li key={c}>{c}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            {recommendation && (
+              <section
+                aria-label="Recommended design"
+                className="space-y-1 rounded-md border border-primary/40 bg-primary/5 px-3 py-2 text-sm"
+              >
+                <p>
+                  <span className="font-semibold">Recommended: {recommendation.name}</span>{" "}
+                  <span className="text-xs text-muted-foreground">
+                    picked by {recommendation.model} from the {concepts.length} designs
+                  </span>{" "}
+                  {tab !== recommendation.id && (
+                    <button
+                      type="button"
+                      className="text-xs font-medium underline underline-offset-2"
+                      onClick={() => setTab(recommendation.id)}
+                    >
+                      Open it
+                    </button>
+                  )}
+                </p>
+                <ul className="list-disc space-y-0.5 pl-5 text-xs">
+                  {recommendation.reasons.map((r) => (
+                    <li key={r}>{r}</li>
+                  ))}
+                </ul>
+                <p className="text-xs text-muted-foreground">
+                  The AI’s judgement of the checked designs — compare the previews yourself.
+                </p>
+              </section>
+            )}
             <Tabs value={tab} onValueChange={(v) => setTab(v as DesignTab)}>
               <TabsList className="h-auto flex-wrap">
                 <TabsTrigger value="current">Current IndiaMART</TabsTrigger>
                 {concepts.map((c) => (
                   <TabsTrigger key={c.id} value={c.id}>
                     {c.name}
+                    {recommendation?.id === c.id && (
+                      <span aria-hidden="true" className="ml-1 text-primary">
+                        ★
+                      </span>
+                    )}
                   </TabsTrigger>
                 ))}
               </TabsList>
@@ -643,6 +821,57 @@ export function SearchFilterStudio({
               <p role="status" className="rounded-md border px-3 py-2 text-sm">
                 {designNote}
               </p>
+            )}
+            {templates && (
+              <div
+                role="note"
+                aria-label="General templates"
+                className="space-y-1 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs"
+              >
+                <p>
+                  <span className="font-medium">
+                    General templates — no {device} design from “{category}”’s competitors yet.
+                  </span>{" "}
+                  {oldResearch
+                    ? "This research was made before the competitor search. Run the benchmark research again in Step 2."
+                    : `Designs are taken only from the search pages of this keyword’s competitors (${topSiteNames.join(", ") || "none found"}), and none of them has a ${device} screenshot in the layout library. These six are IndiaMART’s general templates with this keyword’s filters, not taken from a competitor.`}
+                </p>
+                {sitesWithoutLayout(topSiteNames, device).length > 0 && (
+                  <p>
+                    Send {device} screenshots of the search page (and the screen after tapping
+                    Filter) on: {sitesWithoutLayout(topSiteNames, device).join(", ")}.
+                  </p>
+                )}
+              </div>
+            )}
+            {hidden.length > 0 && (
+              <div
+                role="note"
+                aria-label="Designs not shown"
+                className="space-y-1 rounded-md border px-3 py-2 text-xs"
+              >
+                <p>
+                  <span className="font-medium">
+                    {hidden.length} design{hidden.length === 1 ? "" : "s"} not shown on {device}
+                    :{" "}
+                  </span>
+                  their {device} layouts come from websites that are not among this keyword’s
+                  competitors —{" "}
+                  {hidden
+                    .map((spec) => {
+                      const sites = layoutSitesOf(spec, device);
+                      return `${spec.name}${sites.length > 0 ? ` (${sites.join(", ")})` : " (no competitor layout)"}`;
+                    })
+                    .join("; ")}
+                  .
+                </p>
+                {sitesWithoutLayout(topSiteNames, device).length > 0 && (
+                  <p>
+                    To get more {device} designs, send {device} screenshots of the search page on:{" "}
+                    {sitesWithoutLayout(topSiteNames, device).join(", ")}.
+                  </p>
+                )}
+              </div>
             )}
             <div className="flex flex-wrap items-end gap-4">
               <div className="space-y-1.5">
@@ -681,15 +910,7 @@ export function SearchFilterStudio({
 
             {concept ? (
               <div className="space-y-1">
-                <p className="text-sm font-semibold">Suggested UI: {concept.name}</p>
-                <p className="text-sm text-muted-foreground">{concept.summary}</p>
-                <p className="text-xs text-muted-foreground">
-                  <span className="font-medium text-foreground">
-                    {device === "mobile" ? "Mobile" : "Desktop"}:
-                  </span>{" "}
-                  {concept.layout}
-                </p>
-                <p className="pt-2 text-sm font-semibold">Rationale</p>
+                <p className="text-sm font-semibold">Rationale</p>
                 <ul className="list-disc space-y-0.5 pl-5 text-xs text-muted-foreground">
                   {concept.rationale.map((line) => (
                     <li key={line}>{line}</li>
@@ -788,6 +1009,10 @@ export function SearchFilterStudio({
             {concept && (
               <BenchmarkReferences
                 references={concept.references}
+                inspiredBy={concept.inspiredBy}
+                layoutSource={concept.layoutSource}
+                keywordSites={keywordSites(research?.file ?? null)}
+                layoutChecked={benchmarkSitesKnown(research?.file ?? null)}
                 designName={concept.name}
                 hasResearch={research !== null && inspectedCount > 0}
               />

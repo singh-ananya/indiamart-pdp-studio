@@ -3,6 +3,10 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { PdpStudio } from "@/components/pdp/studio";
 import { AI_SETTINGS_KEY, fromStored, toStored } from "@/hooks/use-ai-settings";
 import {
+  designSettings,
+  searchDesignModels,
+  searchModelOf,
+  webEngine,
   checkBaseUrl,
   defaultAiSettings,
   formatPrice,
@@ -151,7 +155,68 @@ describe("Your AI key section", () => {
     expect(within(picks).getAllByText("not in the current list").length).toBeGreaterThan(0);
 
     fireEvent.click(within(picks).getByRole("button", { name: /DeepSeek V4 Flash 0423/ }));
-    expect(within(panel).getByLabelText("Model")).toHaveValue("deepseek/deepseek-v4-flash");
+    expect(within(panel).getByLabelText("Research model")).toHaveValue(
+      "deepseek/deepseek-v4-flash",
+    );
+  });
+
+  it("has three stages: research (Grok + Gemini), three design models, Claude to recommend", () => {
+    render(<PdpStudio aiFetch={fakeServer().fetchImpl} />);
+    const panel = screen.getByLabelText("Your AI key");
+    expect(panel).toHaveTextContent("1 · Research — top 20 websites, benchmarked");
+    expect(within(panel).getByLabelText("Top websites (web search)")).toHaveValue("x-ai/grok-4.7");
+    expect(within(panel).getByLabelText("Research model")).toHaveValue("google/gemini-3.8-flash");
+    const design = within(panel).getByRole("region", { name: "Design models" });
+    expect(within(design).getByLabelText("Design model 1")).toHaveValue("meta/muse-spark-1.3");
+    expect(within(design).getByLabelText("Design model 2")).toHaveValue("openai/gpt-6.2-sol");
+    expect(within(design).getByLabelText("Design model 3")).toHaveValue("moonshotai/kimi-k3");
+    const recommend = within(panel).getByRole("region", { name: "Recommendation model" });
+    expect(within(recommend).getByLabelText("Recommends one design")).toHaveValue(
+      "anthropic/claude-sonnet-5.5",
+    );
+    fireEvent.click(within(recommend).getByRole("button", { name: "anthropic/claude-opus-5.5" }));
+    expect(within(recommend).getByLabelText("Recommends one design")).toHaveValue(
+      "anthropic/claude-opus-5.5",
+    );
+    // No separate single "Design model" any more.
+    expect(within(panel).queryByLabelText("Design model")).not.toBeInTheDocument();
+    // Grok searches the web itself; DeepSeek has no web search, so Exa is used.
+    expect(panel).toHaveTextContent("Uses the model’s own web search");
+    fireEvent.click(within(panel).getByRole("button", { name: "deepseek/deepseek-v4.1-flash" }));
+    expect(within(panel).getByLabelText("Top websites (web search)")).toHaveValue(
+      "deepseek/deepseek-v4.1-flash",
+    );
+    expect(panel).toHaveTextContent("OpenRouter’s Exa search is used");
+    fireEvent.change(within(design).getByLabelText("Design model 2"), { target: { value: "" } });
+    expect(within(design).getByLabelText("Design model 1")).toHaveValue("meta/muse-spark-1.3");
+  });
+
+  it("uses the listed design models (the first for PDP concepts), else the research model", () => {
+    const base = { baseUrl: "https://openrouter.ai/api/v1", model: "g/x", apiKey: "k" };
+    expect(searchDesignModels({ ...base, designModels: ["a/1", " ", "b/2", "a/1"] })).toEqual([
+      "a/1",
+      "b/2",
+    ]);
+    expect(designSettings({ ...base, designModels: [" ", "b/2"] }).model).toBe("b/2");
+    expect(searchDesignModels({ ...base, designModels: [] })).toEqual(["g/x"]);
+    expect(designSettings(base).model).toBe("g/x");
+    expect(searchModelOf({ ...base, searchModel: "" })).toBe("g/x");
+    expect(webEngine("x-ai/grok-4.7")).toBe("native");
+    expect(webEngine("deepseek/deepseek-v4.1-flash")).toBe("exa");
+    // Older saved settings get the defaults; an old single design model is ignored.
+    const old = fromStored(
+      JSON.stringify({
+        provider: "openrouter",
+        providers: { openrouter: { model: "x/y", designModel: "anthropic/claude-sonnet-5.5" } },
+      }),
+    );
+    expect(old.providers.openrouter.designModels).toEqual([
+      "meta/muse-spark-1.3",
+      "openai/gpt-6.2-sol",
+      "moonshotai/kimi-k3",
+    ]);
+    expect(designSettings(old.providers.openrouter).model).toBe("meta/muse-spark-1.3");
+    expect(old.providers.openrouter.model).toBe("x/y");
   });
 
   it("tests the connection and reports success or the provider's error", async () => {
@@ -164,7 +229,7 @@ describe("Your AI key section", () => {
       fireEvent.click(within(panel).getByRole("button", { name: "Test connection" }));
     });
     expect(await within(panel).findByRole("status")).toHaveTextContent(
-      'Connected — qwen/qwen3.8-flash replied "OK"',
+      'Connected — google/gemini-3.8-flash replied "OK"',
     );
   });
 
@@ -189,7 +254,7 @@ describe("Your AI key section", () => {
       target: { value: "sk-or-v1-keepme" },
     });
     await waitFor(() =>
-      expect(window.localStorage.getItem(AI_SETTINGS_KEY)).toContain("qwen/qwen3.8-flash"),
+      expect(window.localStorage.getItem(AI_SETTINGS_KEY)).toContain("google/gemini-3.8-flash"),
     );
     expect(window.localStorage.getItem(AI_SETTINGS_KEY)).not.toContain("sk-or-v1-keepme");
     expect(

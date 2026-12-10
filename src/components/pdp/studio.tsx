@@ -256,7 +256,7 @@ export function PdpStudio({
   );
 
   // AI design: runs after "Generate 5 AI Designs" when an AI key is set.
-  const aiReady = ai.active.apiKey.trim() !== "" && ai.active.model.trim() !== "";
+  const aiReady = ai.design.apiKey.trim() !== "" && ai.design.model.trim() !== "";
   const [designStatus, setDesignStatus] = useState<
     { kind: "busy" } | { kind: "error"; text: string } | null
   >(null);
@@ -287,7 +287,7 @@ export function PdpStudio({
     try {
       const result = await designConcepts({
         provider: ai.settings.provider,
-        settings: ai.active,
+        settings: ai.design,
         inputs,
         mcat: { name: mcat.trim(), id: mcatId.trim() },
         signal: run.signal,
@@ -296,7 +296,7 @@ export function PdpStudio({
       if (run.signal.aborted) return;
       const design = {
         concepts: result.concepts,
-        model: ai.active.model.trim(),
+        model: ai.design.model.trim(),
         createdAt: new Date().toISOString(),
         corrections: result.corrections,
         cost: result.cost,
@@ -617,7 +617,7 @@ export function PdpStudio({
               </Button>
               <span className="text-xs text-muted-foreground">
                 {aiReady
-                  ? `The AI (${ai.active.model.trim()}) designs the 5 layouts from the benchmark research.`
+                  ? `The AI (${ai.design.model.trim()}) designs the 5 layouts from the benchmark research.`
                   : "Add your AI key above to get AI-designed layouts; fixed strategies are used without it."}
               </span>
             </div>

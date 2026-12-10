@@ -11,10 +11,76 @@ import {
   AI_PROVIDERS,
   formatPrice,
   listModels,
+  DEFAULT_SEARCH_DESIGN_MODELS,
+  OPENROUTER_JUDGE_PICKS,
   OPENROUTER_QUICK_PICKS,
+  OPENROUTER_SEARCH_PICKS,
+  SEARCH_DESIGN_MODEL_SLOTS,
   testConnection,
+  webEngine,
   type ModelInfo,
 } from "@/lib/ai/providers";
+
+/** One model field with its live price and optional quick picks. */
+function ModelField({
+  id,
+  label,
+  value,
+  onChange,
+  listId,
+  byId,
+  picks,
+  help,
+  placeholder,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  listId: string;
+  byId: Map<string, ModelInfo>;
+  picks?: readonly string[];
+  help: string;
+  placeholder?: string;
+}) {
+  const price = formatPrice(byId.get(value.trim()));
+  return (
+    <div className="space-y-1">
+      <Label htmlFor={id} className="text-xs font-medium">
+        {label}
+      </Label>
+      <Input
+        id={id}
+        list={listId}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder ?? "Type or pick a model id"}
+        className="h-8 font-mono text-xs"
+      />
+      <p className="text-xs text-muted-foreground">
+        {help}
+        {price ? ` ${price} per 1M tokens.` : ""}
+      </p>
+      {picks && picks.length > 0 && (
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label={`${label} picks`}>
+          {picks.map((m) => (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={value.trim() === m}
+              onClick={() => onChange(m)}
+              className={`rounded-md border px-2 py-1 font-mono text-[11px] ${
+                value.trim() === m ? "border-primary bg-primary/5" : "bg-card hover:bg-muted/50"
+              }`}
+            >
+              {byId.get(m)?.name.replace(/^[^:]+:\s*/, "") ?? m}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 type Status = { kind: "ok" | "error" | "busy"; text: string } | null;
 
@@ -106,8 +172,10 @@ export function AiKeyPanel({ ai, fetchImpl }: AiKeyPanelProps) {
           </div>
         </div>
         <CardDescription>
-          Used to research benchmark pages. Your key stays in this browser and is sent only to the
-          server address below — never to Supabase and never in exported briefs.
+          Three stages, all on this key: 1. research — find the keyword’s top 20 websites and
+          benchmark them; 2. design — three models, two designs each; 3. recommend — one model picks
+          the best design. Your key stays in this browser and is sent only to the server address
+          below — never to Supabase and never in exported briefs.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -149,13 +217,37 @@ export function AiKeyPanel({ ai, fetchImpl }: AiKeyPanelProps) {
           </div>
         </div>
 
+        <p className="border-t pt-4 text-sm font-semibold">
+          1 · Research — top 20 websites, benchmarked
+        </p>
+        {provider === "openrouter" && (
+          <ModelField
+            id={`${ids}-search-model`}
+            label="Top websites (web search)"
+            value={active.searchModel ?? ""}
+            onChange={(searchModel) => updateActive({ searchModel })}
+            listId={`${ids}-models`}
+            byId={byId}
+            picks={OPENROUTER_SEARCH_PICKS}
+            placeholder={`Empty = the research model (${active.model.trim() || "none"})`}
+            help={
+              webEngine(active.searchModel?.trim() || active.model) === "native"
+                ? "Uses the model’s own web search; the first 20 websites it cites, in order, are the keyword’s top websites."
+                : "This model has no web search of its own, so OpenRouter’s Exa search is used."
+            }
+          />
+        )}
         <div className="space-y-1.5">
           <Label
             htmlFor={`${ids}-model`}
             className="text-xs uppercase tracking-wide text-muted-foreground"
           >
-            Model
+            Research model
           </Label>
+          <p className="text-xs text-muted-foreground">
+            Benchmarks the top websites (reads their pages); also used by Test connection and PDP
+            research.
+          </p>
           <Input
             id={`${ids}-model`}
             list={`${ids}-models`}
@@ -260,6 +352,52 @@ export function AiKeyPanel({ ai, fetchImpl }: AiKeyPanelProps) {
             </div>
           </div>
         )}
+
+        <section aria-label="Design models" className="space-y-3 border-t pt-4">
+          <p className="text-sm font-semibold">2 · Design — three models, two designs each</p>
+          <div className="grid gap-3 md:grid-cols-3">
+            {Array.from({ length: SEARCH_DESIGN_MODEL_SLOTS }, (_, i) => (
+              <ModelField
+                key={i}
+                id={`${ids}-design-${i}`}
+                label={`Design model ${i + 1}`}
+                value={active.designModels?.[i] ?? ""}
+                onChange={(value) => {
+                  const next = Array.from(
+                    { length: SEARCH_DESIGN_MODEL_SLOTS },
+                    (_, j) => active.designModels?.[j] ?? "",
+                  );
+                  next[i] = value;
+                  updateActive({ designModels: next });
+                }}
+                listId={`${ids}-models`}
+                byId={byId}
+                picks={provider === "openrouter" ? [DEFAULT_SEARCH_DESIGN_MODELS[i]!] : []}
+                placeholder="Empty = not used"
+                help={
+                  i === 0
+                    ? "Designs two of the six search filter UIs; also designs PDP’s “Generate 5 Concepts”."
+                    : "Designs two of the six search filter UIs."
+                }
+              />
+            ))}
+          </div>
+        </section>
+
+        <section aria-label="Recommendation model" className="space-y-3 border-t pt-4">
+          <p className="text-sm font-semibold">3 · Recommend — one design</p>
+          <ModelField
+            id={`${ids}-judge-model`}
+            label="Recommends one design"
+            value={active.judgeModel ?? ""}
+            onChange={(judgeModel) => updateActive({ judgeModel })}
+            listId={`${ids}-models`}
+            byId={byId}
+            picks={provider === "openrouter" ? OPENROUTER_JUDGE_PICKS : []}
+            placeholder="Empty = no recommendation"
+            help="Compares the checked designs and picks one, with its reasons."
+          />
+        </section>
       </CardContent>
     </Card>
   );
