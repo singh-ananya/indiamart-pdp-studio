@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Monitor, Search, Smartphone, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -110,6 +110,9 @@ const defaultProductSearch = async (query: string): Promise<SearchResult> => {
   return searchIndiaMartProducts({ data: { query } });
 };
 
+/** Which tool (PDP or Search) was open last on this device. */
+const MODE_KEY = "pdp-genie:mode:v1";
+
 export function PdpStudio({
   mcatStorage,
   benchmarkRemote,
@@ -136,7 +139,24 @@ export function PdpStudio({
 
   const [tab, setTab] = useState("concepts");
   /** Which tool is shown. Both stay mounted so switching keeps each one's work. */
-  const [mode, setMode] = useState<"pdp" | "search">("pdp");
+  // Remembered on this device, so the emailed sign-in link brings the user back to the
+  // tool they signed in from (e.g. Search's saved searches).
+  const [mode, setModeState] = useState<"pdp" | "search">("pdp");
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem(MODE_KEY) === "search") setModeState("search");
+    } catch {
+      // Storage unavailable: start in PDP.
+    }
+  }, []);
+  const setMode = (next: "pdp" | "search") => {
+    setModeState(next);
+    try {
+      window.localStorage.setItem(MODE_KEY, next);
+    } catch {
+      // Storage unavailable: the choice just isn't remembered.
+    }
+  };
 
   const liveCtx = useMemo(() => parsePdpContext(contextJson), [contextJson]);
 
@@ -466,6 +486,7 @@ export function PdpStudio({
           <SearchFilterStudio
             search={productSearch}
             signedIn={signedIn}
+            onSendSignInLink={mcatConfig.status === "not-configured" ? undefined : mcatConfig.sendSignInLink}
             ai={ai}
             aiFetch={aiFetch}
             filterBenchmarkRemote={filterBenchmarkRemote}

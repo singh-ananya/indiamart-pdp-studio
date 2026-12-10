@@ -60,7 +60,13 @@ const ORIGIN_TEXT: Record<ActiveMcatConfig["origin"], string> = {
   upload: "uploaded from this browser",
 };
 
-function SignInForm({ onSend }: { onSend: McatConfigPanelProps["mcat"]["sendSignInLink"] }) {
+export function SignInForm({
+  onSend,
+  intro = "Sign in with your @indiamart.com email to use the shared MCAT configuration.",
+}: {
+  onSend: (address: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  intro?: string;
+}) {
   const [address, setAddress] = useState("");
   const [sending, setSending] = useState(false);
   const [message, setMessage] = useState<Message>(null);
@@ -83,9 +89,7 @@ function SignInForm({ onSend }: { onSend: McatConfigPanelProps["mcat"]["sendSign
 
   return (
     <form className="space-y-2" onSubmit={(event) => void submit(event)}>
-      <p className="text-muted-foreground">
-        Sign in with your @indiamart.com email to use the shared MCAT configuration.
-      </p>
+      <p className="text-muted-foreground">{intro}</p>
       <div className="flex flex-wrap gap-2">
         <Input
           type="email"

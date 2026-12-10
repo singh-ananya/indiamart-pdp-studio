@@ -81,7 +81,7 @@ describe("sign-in", () => {
   it("asks signed-out users to sign in and only sends links to @indiamart.com addresses", async () => {
     const remote = createMemoryRemote();
     render(<PdpStudio mcatStorage={{ remote, cache: createMemoryCache() }} />);
-    const email = await screen.findByLabelText("Work email");
+    const email = await screen.findByRole("textbox", { name: "Work email" });
 
     fireEvent.change(email, { target: { value: "someone@gmail.com" } });
     await act(async () => {
@@ -91,6 +91,23 @@ describe("sign-in", () => {
     expect(remote.sentLinks).toEqual([]);
 
     fireEvent.change(email, { target: { value: USER } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Email me a sign-in link" }));
+    });
+    expect(await screen.findByText(`Sign-in link sent to ${USER}`)).toBeInTheDocument();
+    expect(remote.sentLinks).toEqual([USER]);
+  });
+
+  it("offers the same sign-in in Search Step 1 and remembers the Search mode", async () => {
+    const remote = createMemoryRemote();
+    render(<PdpStudio mcatStorage={{ remote, cache: createMemoryCache() }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Search", pressed: false }));
+    expect(window.localStorage.getItem("pdp-genie:mode:v1")).toBe("search");
+    expect(screen.getByText(/to see saved searches \(no AI key needed\)/)).toBeInTheDocument();
+
+    fireEvent.change(await screen.findByRole("textbox", { name: "Work email" }), {
+      target: { value: USER },
+    });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Email me a sign-in link" }));
     });
@@ -123,7 +140,7 @@ describe("sign-in", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     });
-    expect(await screen.findByLabelText("Work email")).toBeInTheDocument();
+    expect(await screen.findByRole("textbox", { name: "Work email" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Active MCAT configuration")).not.toBeInTheDocument();
     expect(cache.record).toBeNull();
   });

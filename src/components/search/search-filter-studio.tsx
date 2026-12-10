@@ -57,6 +57,7 @@ import {
 } from "@/lib/ai/filter-design";
 import { searchDesignModels, searchModelOf, webEngine } from "@/lib/ai/providers";
 import { TopSites } from "./top-sites";
+import { SignInForm } from "@/components/pdp/mcat-config-panel";
 import { ALL_GROUPS, groupById, groupFor } from "@/lib/search/competitors";
 import {
   PAGE_FILTER_ORDER,
@@ -71,6 +72,10 @@ interface SearchFilterStudioProps {
   search: (query: string) => Promise<SearchResult>;
   /** Signed in with an @indiamart.com account (needed to save and read research). */
   signedIn: boolean;
+  /** Emails a sign-in link (Supabase); omitted when sign-in is not configured. */
+  onSendSignInLink?:
+    | ((address: string) => Promise<{ ok: true } | { ok: false; error: string }>)
+    | undefined;
   ai: ReturnType<typeof useAiSettings>;
   aiFetch?: typeof fetch | undefined;
   filterBenchmarkRemote?: FilterBenchmarkRemote | undefined;
@@ -162,6 +167,7 @@ function readFileText(file: File): Promise<string> {
 export function SearchFilterStudio({
   search,
   signedIn,
+  onSendSignInLink,
   ai,
   aiFetch,
   filterBenchmarkRemote,
@@ -532,6 +538,14 @@ export function SearchFilterStudio({
             <p role="alert" className="mt-2 text-xs text-destructive">
               {error}
             </p>
+          )}
+          {!signedIn && onSendSignInLink && (
+            <div className="mt-4 rounded-md border px-3 py-3 text-sm">
+              <SignInForm
+                onSend={onSendSignInLink}
+                intro="Sign in with your @indiamart.com email to see saved searches (no AI key needed) and to save research for the team."
+              />
+            </div>
           )}
           {loaded && <PageFiltersSummary filters={loaded.filters} />}
         </CardContent>
