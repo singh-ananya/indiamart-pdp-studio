@@ -98,23 +98,6 @@ describe("sign-in", () => {
     expect(remote.sentLinks).toEqual([USER]);
   });
 
-  it("offers the same sign-in in Search Step 1 and remembers the Search mode", async () => {
-    const remote = createMemoryRemote();
-    render(<PdpStudio mcatStorage={{ remote, cache: createMemoryCache() }} />);
-    fireEvent.click(screen.getByRole("button", { name: "Search", pressed: false }));
-    expect(window.localStorage.getItem("pdp-genie:mode:v1")).toBe("search");
-    expect(screen.getByText(/to see saved searches \(no AI key needed\)/)).toBeInTheDocument();
-
-    fireEvent.change(await screen.findByRole("textbox", { name: "Work email" }), {
-      target: { value: USER },
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Email me a sign-in link" }));
-    });
-    expect(await screen.findByText(`Sign-in link sent to ${USER}`)).toBeInTheDocument();
-    expect(remote.sentLinks).toEqual([USER]);
-  });
-
   it("shows nothing to accounts outside @indiamart.com", async () => {
     const file = await storedFile(configText("v1", ["1"]));
     const remote = createMemoryRemote({ email: "x@gmail.com", files: [file] });

@@ -486,7 +486,6 @@ export function PdpStudio({
           <SearchFilterStudio
             search={productSearch}
             signedIn={signedIn}
-            onSendSignInLink={mcatConfig.status === "not-configured" ? undefined : mcatConfig.sendSignInLink}
             ai={ai}
             aiFetch={aiFetch}
             filterBenchmarkRemote={filterBenchmarkRemote}

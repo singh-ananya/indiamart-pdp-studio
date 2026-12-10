@@ -5,6 +5,10 @@ import { categoryKey, validateFilterBenchmark, type FilterBenchmarkFile } from "
  * Search-filter research files, shared through the Supabase table
  * search_filter_benchmarks (supabase/migrations/*_search_filter_benchmarks.sql).
  * The newest valid file per category is used; rows are validated again on read.
+ * No sign-in is needed in Search (user request Dec 2026): anyone can read and add
+ * research. The uploader's email (uploaded_by; "anonymous" when not signed in) is
+ * readable only by signed-in @indiamart.com users, so it is requested only then
+ * (`withUploader`) and is "" otherwise.
  */
 
 export interface StoredFilterBenchmark {
@@ -16,8 +20,8 @@ export interface StoredFilterBenchmark {
 
 export interface FilterBenchmarkRemote {
   readonly configured: boolean;
-  listLatest(): Promise<{ sets: StoredFilterBenchmark[]; skipped: string[] }>;
-  upload(file: FilterBenchmarkFile): Promise<StoredFilterBenchmark>;
+  listLatest(withUploader?: boolean): Promise<{ sets: StoredFilterBenchmark[]; skipped: string[] }>;
+  upload(file: FilterBenchmarkFile, withUploader?: boolean): Promise<StoredFilterBenchmark>;
 }
 
 interface Row {
@@ -25,11 +29,14 @@ interface Row {
   category_key: string;
   category: string;
   data: unknown;
-  uploaded_by: string;
+  uploaded_by?: string;
   uploaded_at: string;
 }
 
-/** Newest row per category only (rows newest first); an invalid newest row is reported. */
+/**
+ * Newest valid row per category (rows newest first). Invalid rows are reported and
+ * skipped, so a broken newer row never hides the last good research.
+ */
 export function newestValidPerCategory(rows: Row[]): {
   sets: StoredFilterBenchmark[];
   skipped: string[];
@@ -39,18 +46,18 @@ export function newestValidPerCategory(rows: Row[]): {
   const skipped: string[] = [];
   for (const row of rows) {
     if (seen.has(row.category_key)) continue;
-    seen.add(row.category_key);
     const parsed = validateFilterBenchmark(row.data);
     if (parsed.ok) {
+      seen.add(row.category_key);
       sets.push({
         id: row.id,
-        uploadedBy: row.uploaded_by,
+        uploadedBy: row.uploaded_by ?? "",
         uploadedAt: row.uploaded_at,
         file: parsed.file,
       });
     } else {
       skipped.push(
-        `Saved filter research for ${row.category} (#${row.id}) no longer passes validation and is hidden: ${parsed.errors[0]}.`,
+        `Saved filter research for ${row.category} (#${row.id}) no longer passes validation and is skipped: ${parsed.errors[0]}.`,
       );
     }
   }
@@ -58,6 +65,8 @@ export function newestValidPerCategory(rows: Row[]): {
 }
 
 const COLUMNS = "id, category_key, category, data, uploaded_by, uploaded_at";
+/** Columns anyone may read (migration *_search_filter_benchmarks_public_read.sql). */
+const PUBLIC_COLUMNS = "id, category_key, category, data, uploaded_at";
 
 export function createSupabaseFilterBenchmarkRemote(): FilterBenchmarkRemote {
   const supabase = getSupabaseClient();
@@ -67,10 +76,10 @@ export function createSupabaseFilterBenchmarkRemote(): FilterBenchmarkRemote {
   };
   return {
     configured: supabase !== null,
-    async listLatest() {
+    async listLatest(withUploader = true) {
       const { data, error } = await required()
         .from("search_filter_benchmarks")
-        .select(COLUMNS)
+        .select(withUploader ? COLUMNS : PUBLIC_COLUMNS)
         .order("uploaded_at", { ascending: false })
         .order("id", { ascending: false })
         .limit(200)
@@ -78,7 +87,7 @@ export function createSupabaseFilterBenchmarkRemote(): FilterBenchmarkRemote {
       if (error) throw new Error(error.message);
       return newestValidPerCategory(data ?? []);
     },
-    async upload(file) {
+    async upload(file, withUploader = true) {
       const { data, error } = await required()
         .from("search_filter_benchmarks")
         .insert({
@@ -87,10 +96,10 @@ export function createSupabaseFilterBenchmarkRemote(): FilterBenchmarkRemote {
           entry_count: file.entries.length,
           data: file,
         })
-        .select(COLUMNS)
+        .select(withUploader ? COLUMNS : PUBLIC_COLUMNS)
         .single<Row>();
       if (error) throw new Error(error.message);
-      return { id: data!.id, uploadedBy: data!.uploaded_by, uploadedAt: data!.uploaded_at, file };
+      return { id: data!.id, uploadedBy: data!.uploaded_by ?? "", uploadedAt: data!.uploaded_at, file };
     },
   };
 }
@@ -105,7 +114,7 @@ export function createMemoryFilterBenchmarkRemote(
     get rows() {
       return rows;
     },
-    async listLatest() {
+    async listLatest(withUploader = true) {
       const seen = new Set<string>();
       const sets = [...rows]
         .sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt) || b.id - a.id)
@@ -114,7 +123,8 @@ export function createMemoryFilterBenchmarkRemote(
           if (seen.has(key)) return false;
           seen.add(key);
           return true;
-        });
+        })
+        .map((s) => (withUploader ? s : { ...s, uploadedBy: "" }));
       return { sets, skipped: [] as string[] };
     },
     async upload(file: FilterBenchmarkFile) {

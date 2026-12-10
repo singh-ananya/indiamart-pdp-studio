@@ -271,10 +271,10 @@ describe("Search mode in the app", () => {
     expect(within(current).queryByText("Filter Price")).not.toBeInTheDocument();
     expect(screen.getByText(/no filter row for this category/)).toBeInTheDocument();
 
-    // Not signed in: research cannot run, and says why.
+    // No AI key: research cannot run, and says why (no sign-in is needed).
     const runner = screen.getByLabelText("Benchmark research");
     expect(within(runner).getByRole("button", { name: "Run benchmark research" })).toBeDisabled();
-    expect(runner).toHaveTextContent("Sign in with your @indiamart.com email first");
+    expect(runner).not.toHaveTextContent(/Sign in/);
 
     // Listings are IndiaMART's own search card, the same in the baseline and every design.
     const card = within(current).getAllByRole("listitem", { name: "100 Inch Tizen Led TV" })[0]!;

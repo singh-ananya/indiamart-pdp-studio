@@ -12,8 +12,8 @@ export type FilterBenchmarkImportResult =
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /**
- * Shared search-filter research (newest per category), loaded once a permitted user
- * is signed in. Imports are fully validated before storing; a failure changes nothing.
+ * Shared search-filter research (newest per category). Anyone can read it; signed-in
+ * users also get who saved it. No sign-in is needed to save either. Imports are fully validated before storing; a failure changes nothing.
  */
 export function useFilterBenchmarks(signedIn: boolean, remote?: FilterBenchmarkRemote) {
   const [store] = useState(() => remote ?? createSupabaseFilterBenchmarkRemote());
@@ -22,14 +22,14 @@ export function useFilterBenchmarks(signedIn: boolean, remote?: FilterBenchmarkR
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (!store.configured || !signedIn) {
+    if (!store.configured) {
       setSets([]);
       return;
     }
     let cancelled = false;
     setLoading(true);
     store
-      .listLatest()
+      .listLatest(signedIn)
       .then(({ sets: loaded, skipped }) => {
         if (cancelled) return;
         setSets(loaded);
@@ -52,7 +52,7 @@ export function useFilterBenchmarks(signedIn: boolean, remote?: FilterBenchmarkR
       if (!parsed.ok) return parsed;
       let stored: StoredFilterBenchmark;
       try {
-        stored = await store.upload(parsed.file);
+        stored = await store.upload(parsed.file, signedIn);
       } catch (error) {
         return { ok: false, errors: [`Could not save it: ${message(error)}`] };
       }
@@ -60,7 +60,7 @@ export function useFilterBenchmarks(signedIn: boolean, remote?: FilterBenchmarkR
       setSets((prev) => [stored, ...prev.filter((s) => categoryKey(s.file.category) !== key)]);
       return { ok: true, set: stored, warnings: parsed.warnings };
     },
-    [store],
+    [store, signedIn],
   );
 
   return { configured: store.configured, sets, errors, loading, importText };

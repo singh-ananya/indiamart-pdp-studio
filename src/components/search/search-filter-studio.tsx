@@ -57,7 +57,6 @@ import {
 } from "@/lib/ai/filter-design";
 import { searchDesignModels, searchModelOf, webEngine } from "@/lib/ai/providers";
 import { TopSites } from "./top-sites";
-import { SignInForm } from "@/components/pdp/mcat-config-panel";
 import { ALL_GROUPS, groupById, groupFor } from "@/lib/search/competitors";
 import {
   PAGE_FILTER_ORDER,
@@ -72,10 +71,6 @@ interface SearchFilterStudioProps {
   search: (query: string) => Promise<SearchResult>;
   /** Signed in with an @indiamart.com account (needed to save and read research). */
   signedIn: boolean;
-  /** Emails a sign-in link (Supabase); omitted when sign-in is not configured. */
-  onSendSignInLink?:
-    | ((address: string) => Promise<{ ok: true } | { ok: false; error: string }>)
-    | undefined;
   ai: ReturnType<typeof useAiSettings>;
   aiFetch?: typeof fetch | undefined;
   filterBenchmarkRemote?: FilterBenchmarkRemote | undefined;
@@ -167,7 +162,6 @@ function readFileText(file: File): Promise<string> {
 export function SearchFilterStudio({
   search,
   signedIn,
-  onSendSignInLink,
   ai,
   aiFetch,
   filterBenchmarkRemote,
@@ -262,11 +256,9 @@ export function SearchFilterStudio({
     ? "Run the benchmark research in Step 2 first — the AI designs from it."
     : noLayouts
       ? "Not available yet: none of this keyword’s competitors has a screenshot in the layout library, so AI designs could not be taken from them (see the box below)."
-      : !signedIn
-        ? "Sign in first — AI designs are saved with the research for the team."
-        : !aiReady
-          ? "Add your AI key above to get AI designs; the six fixed designs are shown without it."
-          : null;
+      : !aiReady
+        ? "Add your AI key above to get AI designs; the six fixed designs are shown without it."
+        : null;
   const generateDesigns = async () => {
     if (!loaded || !research || designBlocked) return;
     setDesignStatus({ kind: "busy" });
@@ -375,10 +367,8 @@ export function SearchFilterStudio({
   const researchControl: ResearchControl = {
     target: `“${category}” listing pages`,
     description: `Stage 1 of 3. ${searchModelOf(ai.active) || "The search model"} searches the web for “${category}” and takes the top ${TOP_SITES} websites it finds (marketplaces, online stores, B2B portals; never IndiaMART). ${ai.active.model.trim() || "The research model"} looks for each one’s search or listing page — only websites where one is read count as competitors. If fewer than ${MIN_COMPETITORS} are found, the ${group.label} websites (${group.domains.join(", ")}) are added. It reads their pages until each of the six designs is taken from ${MIN_REFERENCES} of them (up to ${MAX_PAGES} pages), keeping a filter only when the quoted words appear on the page. Uses your OpenRouter credit.${webEngine(searchModelOf(ai.active)) === "exa" ? ` Note: ${searchModelOf(ai.active)} has no web search of its own, so the web-found websites come from Exa and are often small shops; Grok (x-ai/grok-4.7) ranks marketplaces better.` : ""}`,
-    savedTitle: "Research saved — shared with everyone signed in",
-    blockedReason: !signedIn
-      ? "Sign in with your @indiamart.com email first (PDP tab → MCAT configuration card) — research is saved for the team."
-      : !benchmarks.configured
+    savedTitle: "Research saved — anyone can open it from Saved searches",
+    blockedReason: !benchmarks.configured
         ? "Supabase is not configured for this build."
         : ai.settings.provider !== "openrouter"
           ? "Web research needs OpenRouter. Switch the provider in Your AI key."
@@ -491,7 +481,7 @@ export function SearchFilterStudio({
             <CardTitle>Step 1 — Category</CardTitle>
             <SavedSearchesButton
               sets={benchmarks.sets}
-              signedIn={signedIn && benchmarks.configured}
+              available={benchmarks.configured}
               loading={benchmarks.loading}
               errors={benchmarks.errors}
               onOpen={(set) => {
@@ -539,14 +529,6 @@ export function SearchFilterStudio({
               {error}
             </p>
           )}
-          {!signedIn && onSendSignInLink && (
-            <div className="mt-4 rounded-md border px-3 py-3 text-sm">
-              <SignInForm
-                onSend={onSendSignInLink}
-                intro="Sign in with your @indiamart.com email to see saved searches (no AI key needed) and to save research for the team."
-              />
-            </div>
-          )}
           {loaded && <PageFiltersSummary filters={loaded.filters} />}
         </CardContent>
       </Card>
@@ -571,8 +553,8 @@ export function SearchFilterStudio({
             {research ? (
               <p className="text-sm">
                 Using saved research from {research.file.researchedAt} (
-                {research.file.entries.length} pages, {inspectedCount} inspected) by{" "}
-                {research.uploadedBy}. Viewing it needs no AI key; running it again replaces it for
+                {research.file.entries.length} pages, {inspectedCount} inspected)
+                {research.uploadedBy && ` by ${research.uploadedBy}`}. Viewing it needs no AI key; running it again replaces it for
                 everyone.
                 {oldResearch && (
                   <span className="mt-1 block font-medium">
@@ -631,7 +613,7 @@ export function SearchFilterStudio({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={!signedIn || !benchmarks.configured}
+                disabled={!benchmarks.configured}
                 onClick={() => fileInput.current?.click()}
               >
                 <Upload className="size-3.5" />
