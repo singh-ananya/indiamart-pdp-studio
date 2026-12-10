@@ -1,5 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { configure } from "@testing-library/react";
+import { afterEach } from "vitest";
 
 // The full studio renders a lot; under a busy test run the 1 s default for findBy*/waitFor
 // occasionally ran out before async loading finished.
@@ -26,4 +27,9 @@ Object.defineProperty(window, "matchMedia", {
     removeEventListener: () => {},
     dispatchEvent: () => {},
   }),
+});
+
+// Each test starts in PDP mode: the studio remembers the last tool (PDP / Search).
+afterEach(() => {
+  window.localStorage.removeItem("pdp-genie:mode:v1");
 });
