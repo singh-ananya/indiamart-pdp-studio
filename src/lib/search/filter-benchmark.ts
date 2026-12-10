@@ -90,16 +90,52 @@ const FileSchema = z.object({
   category: text,
   /** Competitor websites the research was limited to (in-app research). */
   competitors: z.array(z.string().trim().min(1)).max(50).optional(),
+  /** The category group whose benchmark websites (`competitors`) were researched. */
+  group: z
+    .object({
+      id: text,
+      label: text,
+      kind: z.enum(["B2B", "E-commerce", "Mixed", "Listings"]),
+    })
+    .optional(),
   researchedAt: isoDate,
   method: text,
+  /**
+   * The keyword's top websites, in the order the search model's web search ranked them
+   * (URLs from its url_citation annotations only; IndiaMART excluded).
+   */
+  topSites: z
+    .array(
+      z.object({
+        rank: z.number().int().min(1),
+        site: text,
+        url: httpUrl,
+        foundBy: text,
+      }),
+    )
+    .max(20)
+    .optional(),
+  /** The model whose web search found `topSites`. */
+  topSitesModel: z.string().trim().min(1).optional(),
   entries: z.array(EntrySchema).min(1, "needs at least one entry").max(50, "at most 50 entries"),
   /** "Generate 5 AI Designs" result, saved with the research so it shows again without a key. */
   aiDesign: z
     .object({
       model: text,
       generatedAt: isoDate,
-      designs: z.array(z.record(z.unknown())).min(1).max(5),
+      designs: z.array(z.record(z.unknown())).min(1).max(12),
       corrections: z.array(z.string()).max(60),
+      /** The models that designed (each design names its own in "madeBy"). */
+      models: z.array(text).max(5).optional(),
+      /** The one design the recommendation model picked, with its reasons. */
+      recommendation: z
+        .object({
+          model: text,
+          id: text,
+          name: text,
+          reasons: z.array(text).min(1).max(5),
+        })
+        .optional(),
     })
     .optional(),
   /** Screenshot readings from an earlier version of the research; kept so those files stay valid, not used. */
@@ -133,7 +169,7 @@ export function validateFilterBenchmark(raw: unknown): FilterBenchmarkParse {
   if (duplicates.length > 0) {
     return { ok: false, errors: duplicates.map((u) => `entries: duplicate URL ${u}`) };
   }
-  const own = file.entries.filter((e) => isIndiaMartUrl(e.url));
+  const own = [...file.entries, ...(file.topSites ?? [])].filter((e) => isIndiaMartUrl(e.url));
   if (own.length > 0) {
     return {
       ok: false,

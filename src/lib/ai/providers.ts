@@ -47,6 +47,7 @@ export const AI_PROVIDER_IDS = Object.keys(AI_PROVIDERS) as AiProvider[];
 
 /** Quick picks shown as cards for OpenRouter. Names and prices come from the live list. */
 export const OPENROUTER_QUICK_PICKS = [
+  "google/gemini-3.8-flash",
   "qwen/qwen3.8-flash",
   "deepseek/deepseek-v4-flash",
   "deepseek/deepseek-v4.1-flash",
@@ -60,10 +61,60 @@ export const DEFAULT_MODELS: Record<AiProvider, string> = {
   litellm: "",
 };
 
+/**
+ * Three stages (user's choice, Dec 2026): 1. research — one model finds the keyword's top
+ * 20 websites with its own web search (OpenRouter), the research model benchmarks their
+ * pages; 2. design — three models, two designs each; 3. Claude recommends one design.
+ * PDP's "Generate 5 Concepts" uses the first design model.
+ */
+export const OPENROUTER_SEARCH_PICKS = ["x-ai/grok-4.7", "deepseek/deepseek-v4.1-flash"] as const;
+export const DEFAULT_SEARCH_DESIGN_MODELS = [
+  "meta/muse-spark-1.3",
+  "openai/gpt-6.2-sol",
+  "moonshotai/kimi-k3",
+] as const;
+export const OPENROUTER_JUDGE_PICKS = [
+  "anthropic/claude-sonnet-5.5",
+  "anthropic/claude-opus-5.5",
+] as const;
+/** Number of Search design models (each makes SEARCH_DESIGN_TOTAL / count designs). */
+export const SEARCH_DESIGN_MODEL_SLOTS = 3;
+
 export interface ProviderSettings {
   baseUrl: string;
+  /** Research model: benchmarks pages (reads them) and Test connection. */
   model: string;
   apiKey: string;
+  /** Search Genie: finds the keyword's top websites with its web search (OpenRouter). */
+  searchModel?: string | undefined;
+  /** Design models; each designs part of the six (empty = the research model). */
+  designModels?: string[] | undefined;
+  /** Search Genie: model that recommends one design (empty = no recommendation). */
+  judgeModel?: string | undefined;
+}
+
+/**
+ * OpenRouter's web plugin: models with their own web search (Grok, OpenAI, Anthropic,
+ * Perplexity) use it ("native"); others use Exa.
+ */
+export function webEngine(model: string): "native" | "exa" {
+  return /^(x-ai|openai|anthropic|perplexity)\//.test(model.trim()) ? "native" : "exa";
+}
+
+/** The model that finds top websites: the search model, else the research model. */
+export function searchModelOf(settings: ProviderSettings): string {
+  return settings.searchModel?.trim() || settings.model.trim();
+}
+
+/** The design models: the listed ones, else the research model alone. */
+export function searchDesignModels(settings: ProviderSettings): string[] {
+  const listed = [...new Set((settings.designModels ?? []).map((m) => m.trim()).filter(Boolean))];
+  return listed.length > 0 ? listed : [settings.model.trim()].filter(Boolean);
+}
+
+/** The settings for a single-model design (PDP concepts): the first design model. */
+export function designSettings(settings: ProviderSettings): ProviderSettings {
+  return { ...settings, model: searchDesignModels(settings)[0] ?? settings.model };
 }
 
 export interface AiSettings {
@@ -79,7 +130,14 @@ export function defaultAiSettings(): AiSettings {
     providers: Object.fromEntries(
       AI_PROVIDER_IDS.map((id) => [
         id,
-        { baseUrl: AI_PROVIDERS[id].defaultBaseUrl, model: DEFAULT_MODELS[id], apiKey: "" },
+        {
+          baseUrl: AI_PROVIDERS[id].defaultBaseUrl,
+          model: DEFAULT_MODELS[id],
+          searchModel: id === "openrouter" ? OPENROUTER_SEARCH_PICKS[0] : "",
+          designModels: id === "openrouter" ? [...DEFAULT_SEARCH_DESIGN_MODELS] : [],
+          judgeModel: id === "openrouter" ? OPENROUTER_JUDGE_PICKS[0] : "",
+          apiKey: "",
+        },
       ]),
     ) as Record<AiProvider, ProviderSettings>,
     remember: false,

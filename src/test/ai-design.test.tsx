@@ -300,7 +300,7 @@ describe("Generate with AI", () => {
 
     expect(ai.bodies).toHaveLength(1);
     expect(await screen.findByLabelText("Design source")).toHaveTextContent(
-      "AI-designed by qwen/qwen3.8-flash from 0 inspected benchmark page(s)",
+      "AI-designed by meta/muse-spark-1.3 from 0 inspected benchmark page(s)",
     );
     expect(screen.getByLabelText("Design source")).toHaveTextContent("cost $0.0021");
     expect(screen.getAllByText("AI design")).toHaveLength(5);

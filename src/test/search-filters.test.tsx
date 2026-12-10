@@ -1,11 +1,19 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PdpStudio } from "@/components/pdp/studio";
+import { DesktopResults, MobileOpen, MobileResults } from "@/components/search/filter-preview";
 import { mapSearchResults, type SearchResult } from "@/lib/indiamart/product";
 import { mapSearchFilters } from "@/lib/indiamart/search-filters";
-import { generateFilterConcepts } from "@/lib/search/filter-concepts";
+import { fixedSpecs, generateFilterConcepts } from "@/lib/search/filter-concepts";
 import { listingCardType } from "@/lib/search/listing-card";
-import { competitorsFor, normalizeDomain, onDomains } from "@/lib/search/competitors";
+import {
+  ALL_GROUPS,
+  GENERAL_GROUP,
+  groupById,
+  groupFor,
+  normalizeDomain,
+  onDomains,
+} from "@/lib/search/competitors";
 // A trimmed copy of a real m.indiamart.com search response for "led tv".
 import fixture from "./fixtures-search-led-tv.json";
 
@@ -205,26 +213,28 @@ function openSearchAndRead(term = "led tv") {
   fireEvent.click(screen.getByRole("button", { name: "Read IndiaMART filters" }));
 }
 
-describe("IndiaMART competitors per category", () => {
-  it("picks the category's competitors plus the B2B marketplaces", () => {
-    const garments = competitorsFor(["kurtis", "Ladies Kurti", ""]);
-    expect(garments.groups.map((g) => g.label)).toEqual([
-      "Fashion & apparel",
-      "B2B & general marketplaces",
-    ]);
-    expect(garments.domains.slice(0, 4)).toEqual([
+describe("Category groups and their benchmark websites", () => {
+  it("puts a search in the group its keyword or IndiaMART category matches", () => {
+    const fashion = groupFor(["kurtis", "Ladies Kurti"]);
+    expect([fashion.id, fashion.kind]).toEqual(["fashion", "E-commerce"]);
+    expect(fashion.domains).toEqual([
       "myntra.com",
+      "amazon.in",
       "ajio.com",
-      "meesho.com",
       "nykaafashion.com",
+      "meesho.com",
     ]);
-    expect(garments.domains).toContain("alibaba.com");
-    expect(garments.domains).toContain("amazon.in");
-    expect(competitorsFor(["cement", "Cement", ""]).domains[0]).toBe("infra.market");
-    expect(competitorsFor(["led tv", "LED TV", ""]).domains[0]).toBe("croma.com");
-    // Nothing matched: the general competitors only.
-    expect(competitorsFor(["xyzqwertyabc", "", ""]).domains).toEqual(competitorsFor([""]).domains);
-    expect(competitorsFor(["x"]).domains.every((d) => !d.includes("indiamart"))).toBe(true);
+    const prefab = groupFor(["prefabricated structures", "Prefabricated Structures"]);
+    expect([prefab.id, prefab.kind]).toEqual(["construction", "B2B"]);
+    expect(prefab.domains).toContain("tradeindia.com");
+    expect(prefab.domains).not.toContain("nykaa.com");
+    expect(groupFor(["led tv", "LED TV"]).id).toBe("electronics");
+    expect(groupFor(["pest control", ""]).kind).toBe("Listings");
+    // Nothing matched: the general group.
+    expect(groupFor(["xyzqwertyabc", ""])).toBe(GENERAL_GROUP);
+    expect(groupById("fashion")).toBe(fashion);
+    expect(groupById("nope")).toBe(GENERAL_GROUP);
+    expect(ALL_GROUPS.flatMap((g) => g.domains).every((d) => !d.includes("indiamart"))).toBe(true);
   });
 
   it("accepts typed websites, never IndiaMART, and matches subdomains", () => {
@@ -271,18 +281,30 @@ describe("Search mode in the app", () => {
     expect(within(card).getByText("₹ 1.65 Lakh")).toBeInTheDocument();
     expect(within(card).getByText("/Piece")).toBeInTheDocument();
     expect(within(card).getByText("Best Price")).toBeInTheDocument();
-    // Five designs for every keyword, even before research (which adds the competitor websites).
+    // Six designs for every keyword, each laid out from real competitor screenshots.
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
       "Current IndiaMART",
-      "Sort & Filter Bar",
-      "Quick Toggles + Price Range",
-      "Visual Spec Picker",
-      "Supplier Finder",
-      "Full Filter Panel",
+      "Filters Open",
+      "Picture Circles",
+      "Category Cards + Dropdowns",
+      "Two-Row Chips",
+      "One Filter Bar",
+      "Bottom Filter Bar",
     ]);
     expect(
       screen.getByText(/Run the benchmark research in Step 2 to see which competitor websites/),
     ).toBeInTheDocument();
+    // Before research, no layout source is shown: it is not yet checked against this
+    // keyword's benchmark websites.
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Filters Open" }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    expect(screen.queryByRole("region", { name: "Layout taken from" })).not.toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Current IndiaMART" }), {
+      button: 0,
+      ctrlKey: false,
+    });
 
     // Desktop: today's dir.indiamart.com filter area, rebuilt from the live page.
     fireEvent.click(screen.getByRole("button", { name: "Desktop" }));
@@ -337,5 +359,188 @@ describe("Search mode in the app", () => {
     openSearchAndRead();
     expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 500");
     expect(screen.queryByText("Step 3 — Filter designs")).not.toBeInTheDocument();
+  });
+});
+
+describe("Rich filter controls", () => {
+  it("draws colour swatches only for named colours, and related categories as pictures", () => {
+    const body = {
+      ...fixture,
+      subcat_filters: {
+        isqs: [
+          {
+            name: "Color",
+            values: [{ value: "Black" }, { value: "Multicolor" }, { value: "Teak" }],
+          },
+        ],
+      },
+      categoryNames: [
+        { name: "Laptop Bags", smallimg: "https://5.imimg.com/data5/laptop-bag.jpg" },
+        { name: "School Bags" },
+      ],
+    };
+    const filters = mapSearchFilters(body, "bags");
+    const concept = generateFilterConcepts(filters, null, "mobile").find(
+      (c) => c.id === "all-open",
+    )!;
+    const { rerender } = render(
+      <MobileResults
+        concept={concept}
+        filters={filters}
+        matches={[]}
+        selected={new Set()}
+        onToggle={() => {}}
+      />,
+    );
+    const colour = screen.getByLabelText("Color options");
+    expect(colour.querySelectorAll(".im-s-swatch")).toHaveLength(2); // Teak: no swatch
+    // Category Cards + Dropdowns (AJIO) shows related categories as pictures.
+    const picker = generateFilterConcepts(filters, null, "mobile").find(
+      (c) => c.id === "category-cards",
+    )!;
+    rerender(
+      <MobileResults
+        concept={picker}
+        filters={filters}
+        matches={[]}
+        selected={new Set()}
+        onToggle={() => {}}
+      />,
+    );
+    const pictures = screen.getByLabelText("Related categories pictures");
+    expect(pictures.querySelectorAll("img")).toHaveLength(1); // only IndiaMART's own picture
+    expect(pictures).toHaveTextContent("School Bags");
+  });
+});
+
+describe("Designs laid out from competitor screenshots", () => {
+  const body = {
+    ...fixture,
+    subcat_filters: {
+      isqs: [
+        { name: "Screen Size", values: [{ value: "32 inch" }, { value: "43 inch" }] },
+        { name: "Color", values: [{ value: "Black" }] },
+      ],
+    },
+    categoryNames: [
+      { name: "Smart TV", smallimg: "https://5.imimg.com/data5/smart-tv.jpg" },
+      { name: "Android TV" },
+    ],
+  };
+  const filters = () => mapSearchFilters(body, "led tv");
+  const design = (id: string, device: "mobile" | "desktop" = "mobile") =>
+    generateFilterConcepts(filters(), null, device).find((c) => c.id === id)!;
+  const show = (id: string) =>
+    render(
+      <MobileResults
+        concept={design(id)}
+        filters={filters()}
+        matches={[]}
+        selected={new Set()}
+        onToggle={() => {}}
+      />,
+    );
+
+  it("names the real screenshot every layout is taken from, on both devices", () => {
+    for (const spec of fixedSpecs()) {
+      expect(spec.layoutFrom?.mobile?.from.length).toBeGreaterThan(0);
+      expect(spec.layoutFrom?.desktop?.from.length).toBeGreaterThan(0);
+    }
+    const spec = (id: string) => fixedSpecs().find((s) => s.id === id)!;
+    expect(spec("picture-circles").layoutFrom?.mobile?.from).toEqual(["myntra-mobile"]);
+    expect(spec("two-row-chips").layoutFrom?.desktop?.from).toEqual(["flipkart-desktop"]);
+    // Before research checks them against the keyword's benchmark websites, none is named.
+    for (const c of generateFilterConcepts(filters(), null, "mobile")) {
+      expect(c.layoutSource).toBeUndefined();
+      expect(c.rationale.join(" ")).not.toMatch(/Layout taken from/);
+    }
+  });
+
+  it("Filters Open leads the city row with Near Me and All India (TradeIndia, ExportersIndia)", () => {
+    show("all-open");
+    const city = screen.getByLabelText("City options");
+    expect(city).toHaveTextContent("Near Me");
+    expect(city).toHaveTextContent("All India");
+  });
+
+  it("Picture Circles: related categories as circles and a Filters bar at the bottom (Myntra)", () => {
+    show("picture-circles");
+    const circles = screen.getByLabelText("Related categories circles");
+    expect(circles.querySelectorAll("img")).toHaveLength(1); // only IndiaMART's own picture
+    expect(circles).toHaveTextContent("Android TV");
+    expect(screen.getByLabelText("Bottom filter bar")).toHaveTextContent("Filters");
+    expect(screen.queryByText(/Sort/)).not.toBeInTheDocument();
+  });
+
+  it("Category Cards + Dropdowns: pictures, then a filter icon and dropdown chips (AJIO)", () => {
+    show("category-cards");
+    expect(screen.getByLabelText("Related categories pictures")).toBeInTheDocument();
+    const chips = screen.getByLabelText("Filter chips");
+    expect(within(chips).getByLabelText("All filters")).toBeInTheDocument();
+    expect(chips).toHaveTextContent("City ▾");
+    expect(chips).toHaveTextContent("Screen Size ▾");
+  });
+
+  it("Two-Row Chips: one-tap values, then dropdowns; the icon opens a drawer (Amazon)", () => {
+    show("two-row-chips");
+    expect(
+      within(screen.getByLabelText("Filter chips")).getByRole("button", { name: "32 inch" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Filter dropdowns")).toHaveTextContent("Color ▾");
+    cleanup();
+    render(
+      <MobileOpen
+        concept={design("two-row-chips")}
+        filters={filters()}
+        matches={[]}
+        selected={new Set()}
+        onToggle={() => {}}
+      />,
+    );
+    const drawer = screen.getByRole("dialog", { name: "Two-Row Chips filters open" });
+    expect(drawer).toHaveClass("im-s-drawer");
+    expect(within(drawer).getByLabelText("Related categories links")).toHaveTextContent(
+      "Smart TV",
+    );
+  });
+
+  it("One Filter Bar: City ▾ | top ISQ ▾ | Filters in one bar (Meesho, Flipkart)", () => {
+    show("filter-bar");
+    const bar = screen.getByLabelText("Filter bar");
+    expect(bar).toHaveTextContent("City ▾");
+    expect(bar).toHaveTextContent("Screen Size ▾");
+    expect(bar).toHaveTextContent("Filters");
+  });
+
+  it("Bottom Filter Bar: nothing above the listings, Related | Filters at the bottom", () => {
+    show("bottom-bar");
+    expect(screen.queryByLabelText("Filter chips")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Bottom filter bar")).toHaveTextContent("Related categories");
+  });
+
+  it("desktop sidebars: links first (Amazon), folded sections (Nykaa)", () => {
+    const desk = (id: string) =>
+      render(
+        <DesktopResults
+          concept={design(id, "desktop")}
+          filters={filters()}
+          matches={[]}
+          selected={new Set()}
+          onToggle={() => {}}
+        />,
+      );
+    desk("picture-circles");
+    expect(
+      within(screen.getByRole("complementary", { name: "Filters" })).getByLabelText(
+        "Related categories links",
+      ),
+    ).toBeInTheDocument();
+    cleanup();
+    desk("bottom-bar");
+    const side = screen.getByRole("complementary", { name: "Filters" });
+    const city = within(side).getByRole("button", { name: "City +" });
+    expect(city).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(city);
+    expect(within(side).getByRole("button", { name: "City −" })).toBeInTheDocument();
   });
 });

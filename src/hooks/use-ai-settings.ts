@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AI_PROVIDER_IDS,
   defaultAiSettings,
+  designSettings,
+  SEARCH_DESIGN_MODEL_SLOTS,
   type AiProvider,
   type AiSettings,
   type ProviderSettings,
@@ -56,6 +58,13 @@ export function fromStored(raw: string | null): AiSettings {
           {
             baseUrl: str(saved.baseUrl, d.baseUrl),
             model: str(saved.model, d.model),
+            searchModel: str(saved.searchModel, d.searchModel ?? ""),
+            designModels:
+              Array.isArray(saved.designModels) &&
+              saved.designModels.every((m) => typeof m === "string")
+                ? saved.designModels.slice(0, SEARCH_DESIGN_MODEL_SLOTS)
+                : [...(d.designModels ?? [])],
+            judgeModel: str(saved.judgeModel, d.judgeModel ?? ""),
             apiKey: p.remember === true ? str(saved.apiKey, "") : "",
           },
         ];
@@ -103,9 +112,12 @@ export function useAiSettings() {
     [],
   );
 
+  const active = settings.providers[settings.provider];
   return {
     settings,
-    active: settings.providers[settings.provider],
+    active,
+    /** Settings for the AI designs: the design model, else the research model. */
+    design: designSettings(active),
     setProvider,
     updateActive,
     setRemember,

@@ -22,6 +22,8 @@ export interface FilterOption {
   label: string;
   /** Number of listings, when IndiaMART reports it (cities). */
   count?: number;
+  /** IndiaMART's picture for the option (related categories), when it has one. */
+  image?: string;
 }
 
 export interface FilterGroup {
@@ -35,6 +37,8 @@ export interface FilterGroup {
   listingsWithSpec?: number;
   /** Suggested groups: benchmarked sites that offer this filter. */
   suggestedBy?: string[];
+  /** From IndiaMART's response but not shown on today's page (category ISQ list, price data). */
+  notOnPage?: boolean;
 }
 
 export interface SearchFilters {
