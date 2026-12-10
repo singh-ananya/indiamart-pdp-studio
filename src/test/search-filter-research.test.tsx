@@ -641,7 +641,7 @@ describe("Search research in the app", () => {
       fireEvent.click(within(runner).getByRole("button", { name: "Run benchmark research" }));
     });
     expect(
-      await within(runner).findByText("Research saved — shared with everyone signed in"),
+      await within(runner).findByText("Research saved — anyone can open it from Saved searches"),
     ).toBeInTheDocument();
     expect(runner).toHaveTextContent("could not reach 5");
     expect(remote.rows).toHaveLength(1);
@@ -746,6 +746,40 @@ describe("Search research in the app", () => {
     });
     expect(screen.queryByRole("region", { name: "Layout taken from" })).not.toBeInTheDocument();
   }, 60_000);
+
+  it("shows saved searches to signed-out users, without who saved them", async () => {
+    const { file } = await researchFile(true);
+    const remote = createMemoryFilterBenchmarkRemote({
+      sets: [
+        {
+          id: 7,
+          uploadedBy: "colleague@indiamart.com",
+          uploadedAt: "2026-11-25T10:00:00Z",
+          file: file as FilterBenchmarkFile,
+        },
+      ],
+    });
+    const search = vi.fn(async (query: string): Promise<SearchResult> => ({
+      ok: true,
+      matches: mapSearchResults(fixture),
+      filters: mapSearchFilters(fixture, query),
+    }));
+    render(
+      <PdpStudio
+        productSearch={search}
+        filterBenchmarkRemote={remote}
+        mcatStorage={{ remote: createMemoryRemote(), cache: createMemoryCache() }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Search", pressed: false }));
+    fireEvent.click(await screen.findByRole("button", { name: "Saved searches (1)" }));
+    const list = await screen.findByRole("list", { name: "Saved searches" });
+    expect(list).toHaveTextContent("Limestone");
+    expect(list).not.toHaveTextContent("colleague@indiamart.com");
+    fireEvent.click(within(list).getByRole("button", { name: "Open Limestone" }));
+    await waitFor(() => expect(search).toHaveBeenCalledWith("Limestone"));
+    expect(await screen.findByText(/Viewing it needs no AI key/)).toBeInTheDocument();
+  });
 
   it("reopens a saved search without an AI key and without any AI call", async () => {
     const { file } = await researchFile(true);

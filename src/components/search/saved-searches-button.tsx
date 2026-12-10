@@ -26,13 +26,14 @@ function formatDate(iso: string) {
  */
 export function SavedSearchesButton({
   sets,
-  signedIn,
+  available,
   loading,
   errors,
   onOpen,
 }: {
   sets: StoredFilterBenchmark[];
-  signedIn: boolean;
+  /** False only when Supabase is not configured; no sign-in is needed to view. */
+  available: boolean;
   loading: boolean;
   errors: string[];
   onOpen: (set: StoredFilterBenchmark) => void;
@@ -42,11 +43,11 @@ export function SavedSearchesButton({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm" disabled={!signedIn}>
+        <Button variant="outline" size="sm" disabled={!available}>
           <History className="size-3.5" />
-          {signedIn
+          {available
             ? `Saved searches (${loading ? "…" : sets.length})`
-            : "Sign in to see saved searches"}
+            : "Saved searches unavailable"}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[85vh] max-w-2xl grid-cols-[minmax(0,1fr)] overflow-x-hidden overflow-y-auto">
@@ -83,7 +84,8 @@ export function SavedSearchesButton({
                   <div className="min-w-0 space-y-0.5">
                     <p className="truncate text-sm font-medium">{set.file.category}</p>
                     <p className="text-xs text-muted-foreground">
-                      {formatDate(set.uploadedAt)} · {set.uploadedBy}
+                      {formatDate(set.uploadedAt)}
+                      {set.uploadedBy && ` · ${set.uploadedBy}`}
                     </p>
                     <div className="flex flex-wrap gap-1">
                       <Badge variant="secondary">
